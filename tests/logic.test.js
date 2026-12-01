@@ -22,23 +22,58 @@ const makeCollision = () => new CollisionSystem(WORLD);
 const makeZombie = (x, z, type = 'walker', detect) =>
   new Zombie({ id: 1, spawn: { x, z }, typeName: type, model: model(), detect });
 
-// ---------- RF02 munición ----------
-test('RF02: munición independiente por arma, sin recarga manual, tope máximo', () => {
+// ---------- RF02 munición (cargador + reserva + recarga) ----------
+test('RF02: munición independiente por arma con cargador y reserva, tope máximo', () => {
   const ammo = new AmmoSystem(CONFIG.WEAPONS);
-  assert.equal(ammo.get('rifle'), CONFIG.WEAPONS[0].ammo.initial);
-  assert.equal(ammo.get('pistol'), CONFIG.WEAPONS[1].ammo.initial);
+  const [rf, pt] = CONFIG.WEAPONS.map((w) => w.ammo);
+  assert.equal(ammo.get('rifle'), rf.initial, 'total inicial');
+  assert.equal(ammo.mag('rifle'), Math.min(rf.magazine, rf.initial));
+  assert.equal(ammo.reserve('rifle'), rf.initial - ammo.mag('rifle'));
+  assert.equal(ammo.get('pistol'), pt.initial);
   ammo.consume('rifle');
-  assert.equal(ammo.get('rifle'), CONFIG.WEAPONS[0].ammo.initial - 1);
-  assert.equal(ammo.get('pistol'), CONFIG.WEAPONS[1].ammo.initial, 'la pistola no cambia');
+  assert.equal(ammo.get('rifle'), rf.initial - 1);
+  assert.equal(ammo.get('pistol'), pt.initial, 'la pistola no cambia');
   while (ammo.consume('pistol'));
-  assert.equal(ammo.get('pistol'), 0);
-  assert.equal(ammo.consume('pistol'), false, 'no se puede consumir con 0');
-  assert.equal(ammo.get('pistol'), 0);
-  assert.equal(ammo.add('pistol', 4), 4);
+  assert.equal(ammo.mag('pistol'), 0, 'el cargador queda vacío');
+  assert.equal(ammo.consume('pistol'), false, 'no se puede disparar con el cargador vacío');
+  assert.equal(ammo.get('pistol'), ammo.reserve('pistol'), 'la reserva sigue intacta');
   const room = ammo.max('rifle') - ammo.get('rifle');
-  assert.equal(ammo.add('rifle', 9999), room, 'solo añade hasta el máximo');
+  assert.equal(ammo.add('rifle', 9999), room, 'solo añade hasta el máximo total');
   assert.equal(ammo.get('rifle'), ammo.max('rifle'));
   assert.equal(ammo.isFull('rifle'), true);
+});
+
+test('RF02: recargar pasa balas de la reserva al cargador sin crear ni perder balas', () => {
+  const ammo = new AmmoSystem(CONFIG.WEAPONS);
+  assert.equal(ammo.canReload('rifle'), ammo.reserve('rifle') > 0 && ammo.mag('rifle') < ammo.magazineSize('rifle'));
+  ammo.add('rifle', 30);
+  for (let i = 0; i < 7; i++) ammo.consume('rifle');
+  const total = ammo.get('rifle');
+  assert.equal(ammo.canReload('rifle'), true);
+  const moved = ammo.reload('rifle');
+  assert.equal(moved, 7, 'rellena justo lo gastado');
+  assert.equal(ammo.mag('rifle'), ammo.magazineSize('rifle'));
+  assert.equal(ammo.get('rifle'), total, 'el total no cambia al recargar');
+  assert.equal(ammo.canReload('rifle'), false, 'cargador lleno');
+  // sin reserva: no recarga
+  const empty = new AmmoSystem([{ id: 'x', ammo: { initial: 3, max: 10, magazine: 5 } }]);
+  assert.equal(empty.mag('x'), 3);
+  empty.consume('x');
+  assert.equal(empty.canReload('x'), false, 'sin reserva no se puede recargar');
+  // reserva parcial
+  const part = new AmmoSystem([{ id: 'y', ammo: { initial: 7, max: 20, magazine: 5 } }]);
+  while (part.consume('y'));
+  assert.equal(part.reload('y'), 2, 'solo se mueve lo que hay en la reserva');
+  assert.equal(part.mag('y'), 2);
+});
+
+test('RF01/RF02: sin munición en el cargador no se dispara (aunque quede reserva)', () => {
+  const { shooting, weapon, origin, ammo, z } = setup();
+  while (ammo.consume('rifle'));
+  const r = shooting.fire(weapon, origin, fwd);
+  assert.equal(r.fired, false);
+  assert.equal(r.reason, 'NO_AMMO');
+  assert.equal(z.health, 2);
 });
 
 // ---------- RF07 disparos ----------
@@ -98,15 +133,6 @@ test('RF07: el rayo usa la posición actual del zombi aunque no se haya renderiz
   z.position.set(0, 0, -20); // se movió sin que nadie actualizara matrixWorld
   const r = shooting.fire(weapon, origin, fwd);
   assert.ok(r.hit, 'debe impactar en la nueva posición');
-});
-
-test('RF01/RF02: sin munición no se dispara', () => {
-  const { shooting, weapon, origin, ammo, z } = setup();
-  while (ammo.consume('rifle'));
-  const r = shooting.fire(weapon, origin, fwd);
-  assert.equal(r.fired, false);
-  assert.equal(r.reason, 'NO_AMMO');
-  assert.equal(z.health, 2);
 });
 
 // ---------- RF05 comportamiento ----------
@@ -193,9 +219,9 @@ test('hay 3 niveles distintos (nombre, mapa y extracción)', () => {
   assert.equal(new Set(levels.map((L) => `${L.extraction.x},${L.extraction.z}`)).size, 3, 'cada nivel tiene su extracción');
   assert.notDeepEqual(levels[0].buildings, levels[1].buildings);
   const sp = levels.map((L) => L.spec);
-  assert.ok(sp[0].zombies < sp[1].zombies && sp[1].zombies <= sp[2].zombies, 'no baja la población');
+  assert.ok(sp[0].zombies < sp[1].zombies, 'el nivel 2 tiene más zombis que el 1');
+  assert.ok(!sp[0].boss && !sp[1].boss && sp[2].boss, 'solo el último nivel tiene jefe');
   assert.ok(sp[0].speedMul < sp[1].speedMul && sp[1].speedMul < sp[2].speedMul, 'la velocidad sube');
-  assert.ok(sp[0].respawnDelay > sp[2].respawnDelay, 'la reaparición se acelera');
 });
 
 for (const L of levels) {
@@ -250,10 +276,13 @@ for (const L of levels) {
   });
 
   test(`nivel ${L.id}: hay suficiente munición pero es limitada`, () => {
-    const need = L.zombieSpawns.length * CONFIG.combat.zombieHealth;
+    // impactos necesarios: población inicial + (si hay jefe) su vida + las oleadas que invoca (media de waveMin..waveMax)
+    const b = L.spec.boss;
+    const summoned = b ? (b.health / b.waveEvery) * ((b.waveMin + b.waveMax) / 2) * CONFIG.combat.zombieHealth : 0;
+    const need = L.zombieSpawns.length * CONFIG.combat.zombieHealth + (b ? b.health : 0) + Math.round(summoned);
     const rifle = CONFIG.WEAPONS[0].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'rifle').length * CONFIG.COLLECTIBLES.ammoBox.rifle;
     const pistol = CONFIG.WEAPONS[1].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'pistol').length * CONFIG.COLLECTIBLES.ammoBox.pistol;
-    assert.ok(rifle + pistol >= need, `munición total ${rifle + pistol} < impactos para eliminar a la población inicial (${need})`);
+    assert.ok(rifle + pistol >= need, `munición total ${rifle + pistol} < impactos necesarios (${need})`);
     assert.ok(rifle + pistol < need * 3.5, 'la munición no debe ser abundante');
   });
 }
@@ -358,4 +387,115 @@ test('el respawn nunca aparece cerca del jugador', () => {
     const p = zm._pickRespawnPoint(player);
     assert.ok(p && Math.hypot(p.x - player.x, p.z - player.z) >= CONFIG.RESPAWN.minDistance, 'punto de reaparición demasiado cercano');
   }
+});
+
+// ---------- jefe final ----------
+const bossLevel = levels[2];
+
+test('el nivel 3 tiene un jefe enorme con mucha vida, dentro del recinto y fuera de obstáculos; los demás no', () => {
+  assert.equal(levels[0].boss, null);
+  assert.equal(levels[1].boss, null);
+  const b = bossLevel.boss, k = bossLevel.extCompound;
+  assert.ok(b, 'falta el jefe');
+  assert.ok(b.x > k.x1 && b.x < k.x2 && b.z > k.z1 && b.z < k.z2, 'el jefe debe empezar dentro del recinto');
+  assert.equal(levelCollision(bossLevel).overlapsCircle(b.x, b.z, CONFIG.ZOMBIE_TYPES.boss.radius + 0.3), false);
+  const t = CONFIG.ZOMBIE_TYPES.boss;
+  assert.ok(t.height >= 4 && t.radius > 0.8 && t.health >= 20, 'el jefe debe ser grande y aguantar mucho');
+  assert.ok(b.reserve >= b.waveMax * 6, 'la reserva alcanza para varias oleadas a la vez (las muertas vuelven a ella)');
+});
+
+function bossManager() {
+  const L = bossLevel;
+  const collision = levelCollision(L);
+  const scene = new THREE.Scene();
+  const zm = new ZombieManager({ scene, collision, assets: null });
+  zm.configure(L);
+  const mk = (id, spawn, typeName, extra) => {
+    const z = new Zombie({ id, spawn, typeName, model: model(), speedMul: L.spec.speedMul });
+    z.isExtra = extra;
+    if (extra) z.makeDormant();
+    zm._register(z);
+    return z;
+  };
+  zm.boss = mk(1, L.boss, 'boss', false);
+  for (let i = 0; i < L.boss.reserve; i++) mk(100 + i, { x: 0, z: -50 }, ['walker', 'runner', 'lurker'][i % 3], true);
+  zm._rebuildCaches();
+  return { zm, L };
+}
+
+test('jefe: tiene la vida y el tamaño configurados y muere tras exactamente `health` impactos', () => {
+  const { zm } = bossManager();
+  const b = zm.boss;
+  assert.equal(b.maxHealth, CONFIG.ZOMBIE_TYPES.boss.health);
+  assert.ok(b.isBoss && b.radius > 0.8);
+  for (let i = 0; i < b.maxHealth - 1; i++) assert.equal(b.takeDamage(1).killed, false);
+  assert.equal(b.takeDamage(1).killed, true);
+  assert.equal(b.state, ZombieState.DEAD);
+  zm.update(1 / 60, 0, { x: 0, z: 0 });
+  assert.equal(zm._queue.filter((q) => q.z === b).length, 0, 'el jefe no reaparece');
+});
+
+test('jefe: la reserva no cuenta como zombis vivos hasta que se invoca, y las invocadas cazan', () => {
+  const { zm } = bossManager();
+  assert.equal(zm.aliveCount, 1, 'solo el jefe está vivo al principio');
+  const player = { x: 0, z: 0 };
+  const out = zm.summon(4, player);
+  assert.equal(out.length, 4);
+  assert.equal(zm.aliveCount, 5);
+  for (const z of out) {
+    assert.equal(z.state, ZombieState.ACTIVE);
+    assert.equal(z.dormant, false);
+    assert.ok(Math.hypot(z.position.x - player.x, z.position.z - player.z) >= 45, 'no aparecen encima del jugador');
+    assert.equal(z.hitbox.layers.mask, 1, 'las invocadas son objetivos del Raycaster');
+  }
+});
+
+test('jefe: las invocadas muertas vuelven a la reserva y se pueden invocar de nuevo (sin cantidad fija)', () => {
+  const { zm } = bossManager();
+  const player = { x: 0, z: 0 };
+  let total = 0;
+  for (let round = 0; round < 6; round++) {
+    const out = zm.summon(5, player);
+    total += out.length;
+    for (const z of out) { z.takeDamage(1); z.takeDamage(1); }
+    for (let i = 0; i < 60 * 9; i++) zm.update(1 / 60, i / 60, player);   // el cadáver desaparece
+    assert.ok(zm.zombies.filter((z) => z.isExtra && z.dormant).length >= zm.level.boss.reserve - 5 * 0, 'la reserva se recupera');
+  }
+  assert.ok(total >= 25, `se pudieron invocar más zombis que el tamaño de una oleada (${total})`);
+  assert.equal(zm.aliveCount, 1, 'solo queda el jefe');
+});
+
+test('jefe: alcanza al jugador desde más lejos que un zombi normal', () => {
+  const { zm } = bossManager();
+  const b = zm.boss;
+  b.position.set(10, 0, 0);
+  const r = CONFIG.player.radius;
+  assert.equal(zm.findContact({ x: 10 + 1.5, z: 0 }, r), b, 'a 1.5 m el jefe ya toca');
+  const n = makeZombie(50, 0, 'walker');
+  zm.zombies.push(n); zm._rebuildCaches();
+  assert.equal(zm.findContact({ x: 50 + 1.5, z: 0 }, r), null, 'un zombi normal aún no');
+});
+
+test('jefe: resetAll lo devuelve a su sitio con vida completa y esconde la reserva', () => {
+  const { zm, L } = bossManager();
+  zm.boss.takeDamage(5);
+  zm.summon(3, { x: 0, z: 0 });
+  zm.resetAll(true);
+  assert.equal(zm.boss.health, zm.boss.maxHealth);
+  assert.equal(zm.boss.position.x, L.boss.x);
+  assert.equal(zm.aliveCount, 1);
+});
+
+test('jefe: al caer, los zombis invocados se desploman y los normales siguen vivos', () => {
+  const { zm } = bossManager();
+  const normal = makeZombie(60, 0, 'walker');
+  zm.zombies.push(normal);
+  zm._register; // (el normal no se registra: solo comprobamos que collapseExtras no lo toca)
+  zm._rebuildCaches();
+  const out = zm.summon(4, { x: 0, z: 0 });
+  assert.equal(out.length, 4);
+  zm.collapseExtras();
+  assert.ok(out.every((z) => z.state === ZombieState.DEAD));
+  assert.equal(normal.state, ZombieState.IDLE, 'los zombis normales no se tocan');
+  assert.equal(zm.boss.isAlive, true);
 });

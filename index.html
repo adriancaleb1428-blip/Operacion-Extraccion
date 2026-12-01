@@ -48,11 +48,12 @@
             <div><kbd>1</kbd><span>Arma principal: Fusil de asalto</span></div>
             <div><kbd>2</kbd><span>Arma secundaria: Pistola</span></div>
             <div><kbd>Rueda</kbd><span>Cambiar de arma</span></div>
+            <div><kbd>R</kbd><span>Recargar</span></div>
             <div><kbd>Esc</kbd><span>Pausa</span></div>
           </div>
           <ul class="tips">
-            <li>Cada zombi aguanta <strong>2 impactos</strong>. Si te toca, pierdes.</li>
-            <li>No hay recarga: recoge las <strong>cajas de munición</strong> (naranja = fusil, celeste = pistola).</li>
+            <li>Cada zombi aguanta <strong>2 impactos</strong>. Si te toca, pierdes. En el <strong>nivel 3</strong> te espera un <strong>jefe colosal</strong>: cada herida suya invoca más zombis y, hasta derrotarlo, la extracción está sellada.</li>
+            <li>Dispara del <strong>cargador</strong> y recarga con <kbd>R</kbd> (animación: no puedes disparar mientras recargas). Recoge las <strong>cajas de munición</strong> para tener reserva (naranja = fusil, celeste = pistola).</li>
             <li>Los zombis te <strong>detectan desde que empieza la partida</strong> y vienen hacia ti desde cualquier punto, pero <strong>no pueden entrar en la zona segura</strong>. Si matas a uno, <strong>reaparece</strong> lejos tras unos segundos. Corres más rápido que ellos: úsalo.</li>
           </ul>
           <button class="btn btn-small" data-close>VOLVER</button>
@@ -87,6 +88,8 @@
           <div class="hud-sub">Vivos: <span id="zombies-left">0</span> · Eliminados: <span id="kills">0</span></div>
         </div>
 
+        <div id="boss-bar" class="hidden"><div id="boss-name" class="boss-name">JEFE</div><div class="boss-track"><i id="boss-fill"></i></div></div>
+
         <div id="toasts"></div>
 
         <div id="weapon-panel" class="hud-card">
@@ -97,6 +100,8 @@
           <div class="weapon-name" id="weapon-name">FUSIL DE ASALTO</div>
           <div class="ammo"><span id="ammo-current">0</span><small id="ammo-max">/ 0</small></div>
           <div id="ammo-warning" class="ammo-warning"></div>
+          <div id="reload-bar" class="hidden"><i></i></div>
+          <div class="hud-sub">R · Recargar</div>
         </div>
       </section>
 

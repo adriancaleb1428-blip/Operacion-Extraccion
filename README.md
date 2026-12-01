@@ -19,7 +19,9 @@ Proyecto de **Computación Gráfica y Visual — Universidad Privada del Norte (
 |---|---|---|---|---|
 | **1 · Ciudad abandonada** | Noche azulada | Noreste | 30 (velocidad ×1.0) | 14 s |
 | **2 · Zona industrial** | Amanecer ámbar, más contenedores (mapa espejado) | Noroeste | 36 (×1.05) | 12 s |
-| **3 · Barrio infectado** | Noche roja, más niebla y runners | Norte (centro-este) | 36 (×1.08) | 11 s |
+| **3 · Barrio infectado (JEFE FINAL)** | Noche roja, más niebla, jefe colosal | Norte (centro-este), sellada hasta derrotar al jefe | 22 + jefe + invocados (×1.08) | 16 s |
+
+**Jefe final (nivel 3):** *EL COLOSO* (5.2 m, 24 impactos de vida, teñido de rojo) guarda el recinto de extracción y también te caza desde el inicio. **Cada 4 impactos que recibe invoca entre 2 y 4 zombis al azar** a 45–95 m de ti, así que no hay una cantidad fija: cuanto más daño le haces, más zombis aparecen (salen de una reserva de 36 y los muertos vuelven a ella). Mientras siga en pie, la zona de extracción está **sellada** (círculo rojo); al caer, sus zombis invocados se desploman y la zona se abre (verde). Barra de vida del jefe arriba en el HUD y punto magenta en el radar.
 
 Los niveles se juegan **en orden**: JUGAR empieza en el nivel 1 y al completar uno aparece **SIGUIENTE NIVEL**. Si mueres, reinicias el nivel actual.
 
@@ -45,7 +47,7 @@ Otros comandos:
 ```bash
 npm run build      # compila a dist/ (listo para publicar)
 npm run preview    # sirve dist/ localmente
-npm test           # 41 pruebas automáticas de lógica, nivel y archivos GLB
+npm test           # 49 pruebas automáticas de lógica, nivel y archivos GLB
 npm run gen:models # regenera los GLB provisionales (ver "Modelos 3D")
 ```
 
@@ -61,12 +63,13 @@ Requiere un navegador de escritorio moderno con WebGL2 (Chrome, Edge, Firefox). 
 | **1** | Arma principal: Fusil de asalto |
 | **2** | Arma secundaria: Pistola |
 | **Rueda del mouse** | Cambiar de arma (arriba/abajo) |
+| **R** | Recargar (con animación) |
 | **Esc** | Pausa (al liberar el mouse) |
 
 ## Mecánicas
 
 - **Armas (RF01):** dos armas con modelo GLB en primera persona, renderizadas en una pasada aparte (no atraviesan paredes), con balanceo al caminar, inercia al girar, retroceso y fogonazo. El cambio con 1/2 anima el arma.
-- **Munición (RF02):** contador independiente por arma. Inicial: fusil 14, pistola 10 (máx. 60 / 36). **No hay recarga por tecla**; solo cajas del escenario. Sin munición no se dispara. Se configura en [`src/config.js`](src/config.js) (`WEAPONS[i].ammo`, `COLLECTIBLES.ammoBox`).
+- **Munición y recarga (RF02):** contador independiente por arma con **cargador y reserva** (HUD `10 / 4`). Fusil: cargador 12, pistola: 9; munición inicial total 14 / 10 (máx. 60 / 36). Se recarga con **R** (o al disparar con el cargador vacío si queda reserva) con **animación**: el arma baja y gira, el cargador viejo cae, el nuevo sube y encaja, con sonidos y barra de progreso (fusil 1.4 s, pistola 1.0 s). No se puede disparar mientras se recarga; cambiar de arma la cancela. Las cajas del escenario suman a la reserva. Se configura en [`src/config.js`](src/config.js) (`WEAPONS[i].ammo`: `initial`, `max`, `magazine`, `reloadTime`; `COLLECTIBLES.ammoBox`).
 - **Mundo (RF03):** 3 ciudades de 320 × 320 m (generación procedural determinista, una por nivel) desde [`src/world/levelData.js`](src/world/levelData.js): avenidas y calles, más de 100 edificios con fachadas texturizadas (ventanas encendidas/rotas), decenas de vehículos abandonados y barreras (concreto, sacos, contenedores de basura, cajas), estacionamiento, parque, obra, plaza final, barriles con fuego, farolas, zonas de peligro marcadas, zona segura con valla y puerta, muros perimetrales y siluetas de ciudad lejana. Luna + niebla + 6 luces en total (hemisférica, direccional con sombras que sigue al jugador y 4 puntuales: reflector de la zona segura, 2 fuegos y la extracción).
 - **Zombis (RF04–RF05):** 30 / 36 / 36 zombis según el nivel, con modelos GLB (3 modelos / 3 tipos: *walker*, *runner*, *lurker*). Estados **INACTIVO** (quieto, no persigue) y **ACTIVO** (persigue, actualiza su dirección cada frame, esquiva obstáculos y respeta límites). **Detección desde el inicio de la partida (modo caza):** todos los zombis detectan al jugador **desde el primer instante y desde cualquier punto del mapa** (`CONFIG.HUNT`; el radar muestra amenazas a 90 m); siguen un campo de flujo (BFS) que los hace rodear edificios. La **zona segura es un santuario**: no pueden entrar. Cada zombi eliminado **reaparece** tras unos segundos en una calle a 80–190 m del jugador (`CONFIG.RESPAWN`), así la población se mantiene. La distancia de detección propia (por tipo y por zombi) sigue existiendo y se usa cuando el modo caza está apagado.
 - **Disparos (RF07):** `Raycaster` desde el centro de la cámara contra el *hitbox* de cada zombi; las paredes/vehículos bloquean el tiro (rayo 3D contra las cajas de colisión). **2 puntos de resistencia**: muere con exactamente 2 impactos; un fallo no hace daño. Feedback: marcador de impacto (X, roja si mata), chispas, parpadeo rojo del zombi, sonido. Los muertos caen, dejan de perseguir y de tocar al jugador.
@@ -194,7 +197,7 @@ Los zombis usan las animaciones del GLB (`Idle` en reposo, `Walk` al perseguir).
 
 ## Pruebas
 
-`npm test` ejecuta 41 pruebas: munición independiente, 2 impactos exactos, fallos sin daño, bloqueo por paredes, sin munición no dispara, estados INACTIVO/ACTIVO, detección configurable, **modo caza desde el inicio (todos acaban cazando)**, **zona segura vedada a los zombis**, **reaparición lejos del jugador**, rodeo de edificios, muertos inertes, límites del mapa, y por cada uno de los **3 niveles**: nada dentro de obstáculos, zombis lejos del inicio, **camino transitable inicio → extracción por BFS (pasando por la puerta)**, extracción escondida con una sola entrada y munición suficiente pero limitada; además la validez de los GLB.
+`npm test` ejecuta 49 pruebas: munición con cargador/reserva/recarga, 2 impactos exactos, fallos sin daño, bloqueo por paredes, sin munición no dispara, estados INACTIVO/ACTIVO, detección configurable, **modo caza desde el inicio (todos acaban cazando)**, **zona segura vedada a los zombis**, **reaparición lejos del jugador**, rodeo de edificios, muertos inertes, límites del mapa, y por cada uno de los **3 niveles**: nada dentro de obstáculos, zombis lejos del inicio, **camino transitable inicio → extracción por BFS (pasando por la puerta)**, extracción escondida con una sola entrada y munición suficiente pero limitada; **jefe final** (tamaño y vida, oleadas invocadas desde una reserva reutilizable, no reaparece, alcance mayor, se desploma su horda al caer); además la validez de los GLB.
 
 Para depurar en el navegador: `?debug=1` expone `window.__game`; `?nolock=1` permite jugar sin captura de mouse (útil en navegadores embebidos donde Pointer Lock no está permitido).
 

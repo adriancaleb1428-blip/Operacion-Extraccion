@@ -24,12 +24,14 @@ Capturas / clips sugeridos para demostrar cada requerimiento funcional. Usa `npm
 | 16 | **Etapa FINAL**: haz verde de la extracción, misión "FINAL", distancia | Acercarse al recinto de extracción (noreste) | RF08 |
 | 17 | **¡MISIÓN COMPLETADA!** — "Has llegado a la zona de extracción." | Entrar al círculo verde | RF08 |
 | 18 | **Consola del navegador** (F12) con el reporte `[Recursos 3D]` | F12 → Console | RF04 / Recursos |
-| 19 | **Terminal** con `npm test` (41 pruebas OK) y `npm run build` | Terminal | Pruebas |
+| 19 | **Terminal** con `npm test` (49 pruebas OK) y `npm run build` | Terminal | Pruebas |
 | 20 | **Explorador de archivos / README**: estructura modular `src/` y carpeta `public/assets/models` | Editor | Arquitectura |
 | 21 | Pantalla **SIGUIENTE NIVEL** tras la victoria (los niveles se superan en orden) | Completar un nivel | Niveles |
 | 22 | **Niveles 2 y 3**: ambiente distinto (amanecer ámbar / noche roja) y extracción en otra posición | Superar el nivel 1 y el 2 | Niveles |
 | 23 | **Zombis cazando desde el inicio** (radar con puntos rojos acercándose) y agolpados en la puerta de la zona segura sin entrar | Esperar 30–60 s en la zona segura | RF05 |
-| 24 | **Instalación limpia**: `npm install` + `npm run dev` | Terminal | Pruebas (#15) |
+| 24 | **Recarga con animación** (arma baja, cargador cae y sube) y barra de recarga; HUD `cargador / reserva` | Pulsar R | RF02 |
+| 25 | **Jefe final** con barra de vida, zombis invocados al herirlo y extracción sellada (roja) hasta derrotarlo | Nivel 3 | Niveles |
+| 26 | **Instalación limpia**: `npm install` + `npm run dev` | Terminal | Pruebas (#15) |
 
 ## B. Guion del video (máx. 3:00)
 

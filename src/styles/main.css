@@ -121,6 +121,12 @@ kbd { display: inline-block; min-width: 2rem; text-align: center; padding: 0.22r
 #ammo-current { font-family: var(--font-display); font-size: 3.4rem; letter-spacing: 0.04em; }
 #ammo-max { font-size: 1rem; color: var(--muted); margin-left: 0.35rem; }
 .ammo.low #ammo-current { color: #ff5a44; animation: blink 0.8s infinite; }
+#boss-bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(520px, 56vw); text-align: center; pointer-events: none; }
+.boss-name { font: 700 0.8rem var(--font-ui); letter-spacing: 0.3em; color: #ff7ad8; text-shadow: 0 0 8px rgba(255,59,208,0.5); margin-bottom: 4px; }
+.boss-track { height: 12px; background: rgba(20,6,16,0.75); border: 1px solid #ff3bd0; border-radius: 3px; overflow: hidden; }
+.boss-track i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #a1126f, #ff3bd0); transition: width 0.18s ease; }
+#reload-bar { height: 5px; margin: 6px 0 4px auto; width: 100%; background: rgba(255,255,255,0.14); border-radius: 3px; overflow: hidden; }
+#reload-bar i { display: block; height: 100%; width: 0; background: var(--info, #6ec8ff); }
 .ammo-warning { min-height: 1.1rem; font-size: 0.75rem; color: #ff8a78; letter-spacing: 0.12em; }
 
 #vignette-danger, #vignette-hurt { position: absolute; inset: 0; opacity: 0; transition: opacity 0.2s ease; }

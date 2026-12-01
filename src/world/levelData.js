@@ -109,8 +109,11 @@ export const LEVEL_SPECS = [
     },
   },
   {
-    id: 3, name: 'BARRIO INFECTADO', subtitle: 'El foco de la infección: noche roja, hordas y un recinto en el extremo norte.', seed: 202, mirrorX: false, kinds: KINDS_3,
-    zombies: 36, mix: [0.55, 0.84], speedMul: 1.08, respawnDelay: 11, ammoBoxes: 30, alertWindow: [0, 0],
+    id: 3, name: 'BARRIO INFECTADO', subtitle: 'El foco de la infección: noche roja, un jefe colosal y un recinto en el extremo norte.', seed: 202, mirrorX: false, kinds: KINDS_3,
+    zombies: 22, mix: [0.55, 0.84], speedMul: 1.08, respawnDelay: 16, ammoBoxes: 28, alertWindow: [0, 0],
+    // JEFE FINAL: health = impactos que aguanta; cada `waveEvery` impactos recibidos invoca entre waveMin y waveMax zombis al azar
+    // (de una reserva de `reserve`, sin cantidad fija: depende de cuánto daño le hagas).
+    boss: { name: 'EL COLOSO', health: 24, waveEvery: 4, waveMin: 2, waveMax: 4, reserve: 36 },
     theme: {
       fog: 0x2e1618, fogDensity: 0.0155, hemiSky: 0xb07a80, hemiGround: 0x2a1c1e, hemiIntensity: 1.45, sun: 0xff9a9a, sunIntensity: 1.25, moon: 0xff9d8a,
       sky: [[0, '#0a0405'], [0.35, '#1f0a0e'], [0.62, '#42141a'], [0.78, '#7a2424'], [0.9, '#b8402a'], [1, '#5a1e1e']],
@@ -384,6 +387,18 @@ function buildRaw(spec) {
     }
   }
 
+  // ---- jefe final: dentro del recinto, junto a la zona de extracción, y cajas de munición para la pelea ----
+  let boss = null;
+  if (spec.boss) {
+    const cx = (c.x1 + c.x2) / 2;
+    const cands = [[cx, c.z1 + 25], [cx - 4, c.z1 + 27], [cx + 4, c.z1 + 27], [cx, c.z1 + 29]];
+    const spot = cands.find(([x, z]) => freeAt(x, z, 1.8) && Math.hypot(x - extraction.x, z - extraction.z) > 7) ?? cands[0];
+    boss = { x: spot[0], z: spot[1], ...spec.boss };
+    [[c.x1 + 5, c.z1 + 22, 'rifle'], [c.x2 - 5, c.z1 + 26, 'pistol'], [c.x1 + 6, c.z2 - 5, 'rifle'], [c.x2 - 5, c.z1 + 6, 'pistol']].forEach(([x, z, weapon]) => {
+      if (freeAt(x, z, 1.0)) ammoBoxes.push({ weapon, x, z });
+    });
+  }
+
   // ---- puntos de reaparición (calles libres, fuera de la zona segura y del recinto) ----
   const rrng = mulberry32(777777 + S);
   const respawnPoints = [];
@@ -394,7 +409,7 @@ function buildRaw(spec) {
 
   return {
     kinds, extCompound, extGate, extraction, helicopter, buildings, yard, vehicles, barriers, fireBarrels, hazards, lamps,
-    colliders, ammoBoxes, zombieSpawns, respawnPoints,
+    colliders, ammoBoxes, zombieSpawns, respawnPoints, boss,
   };
 }
 
@@ -413,6 +428,7 @@ function mirrorRaw(r) {
     vehicles: r.vehicles.map(mx), barriers: r.barriers.map(mx), fireBarrels: r.fireBarrels.map(mx), hazards: r.hazards.map(mx),
     lamps: r.lamps.map((l) => ({ ...l, x: -l.x, dir: -l.dir })),
     colliders: r.colliders.map(mbox), ammoBoxes: r.ammoBoxes.map(mx), zombieSpawns: r.zombieSpawns.map(mx), respawnPoints: r.respawnPoints.map(mx),
+    boss: r.boss ? mx(r.boss) : null,
   };
 }
 

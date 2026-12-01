@@ -27,8 +27,14 @@ const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 const compassName = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 
 /** Texto de la misión según la etapa y el nivel (el rumbo sale de la posición real de la extracción). */
-function stageText(stage, level) {
+function stageText(stage, level, bossDead = false) {
   const dir = compassName((Math.atan2(level.extraction.x - level.playerStart.x, -(level.extraction.z - level.playerStart.z)) * 180) / Math.PI);
+  if (level.boss && !bossDead) {
+    if (stage === MissionStage.START) return `Los zombis ya te han detectado y no pueden entrar en la zona segura. Un jefe colosal (${level.boss.name}) guarda el recinto de extracción, al ${dir}: tendrás que derrotarlo para abrirlo.`;
+    if (stage === MissionStage.DEVELOPMENT) return `Cruza la ciudad hacia el ${dir} y junta munición. ${level.boss.name} invoca más zombis cada vez que lo hieres: recarga con R y no te detengas.`;
+    return `Zona sellada: derrota a ${level.boss.name} (barra de vida arriba) para abrir la extracción. Cada herida suya trae más zombis.`;
+  }
+  if (level.boss && bossDead) return '¡Jefe eliminado! La zona de extracción está abierta: entra en el círculo verde.';
   if (stage === MissionStage.START) return `Los zombis ya te han detectado y vienen hacia ti, pero no pueden entrar en la zona segura. La señal de rescate llega del ${dir}: sal cuando estés listo.`;
   if (stage === MissionStage.DEVELOPMENT) return 'Cruza la ciudad, junta munición y encuentra la entrada a la zona de extracción. Los zombis reaparecen: no te detengas.';
   return '¡Señal fuerte! La estación de rescate está cerca: busca la entrada en su muro.';
@@ -63,6 +69,10 @@ export class Game {
     this.levelIndex = 0;
     this.level = null;
     this.loadingLevel = false;
+    this.reloading = null;   // { id, t, dur, mid } mientras se recarga
+    this.bossWaves = 0;      // oleadas ya invocadas por el jefe
+    this.bossDead = false;
+    this._lastLockMsg = -10;
   }
 
   async init() {
@@ -80,6 +90,7 @@ export class Game {
     this.assets = new AssetLoader();
     this.zombies = new ZombieManager({ scene: this.view.scene, collision: this.collision, assets: this.assets });
     this.zombies.onStateChange = (z, st) => this._onZombieState(z, st);
+    this.zombies.onZombieDamaged = (z) => { if (z.isBoss) this._onBossHit(z); };
     this.menu.showLoading('Cargando modelos 3D (GLB)…');
     await this._buildLevel(0);
     this.weapons = new WeaponManager(this.view.weaponScene);
@@ -99,6 +110,7 @@ export class Game {
     this.input.onFire = () => this.handleFire();
     this.input.onSelectSlot = (slot) => this.handleSelectWeapon(slot);
     this.input.onCycleWeapon = (dir) => this.handleCycleWeapon(dir);
+    this.input.onReload = () => this.handleReload();
 
     // --- captura de mouse: perderla durante la partida = pausa ---
     const cc = this.player.cameraController;
@@ -225,14 +237,18 @@ export class Game {
     this.zombies.resetAll(true);                // MODO CAZA desde el primer segundo
     this.collectibles.reset();
     this.particles.clear();
+    this._cancelReload();
     this.weapons.select(1, true);
     this.hud.reset();
     this.stage = MissionStage.START;
     this.kills = 0; this.shots = 0; this.runTime = 0;
+    this.bossWaves = 0; this.bossDead = false;
+    this.extraction.setLocked(!!this.level.boss);          // con jefe, la extracción está sellada hasta derrotarlo
+    this.hud.setBoss(this.level.boss ? 1 : null, this.level.boss?.name);
     this.hud.setLevel(this.level.id, this.level.name);
     this.hud.setWeapon(this.weapons.current, this.ammo);
     this.hud.setCounts(this.zombies.aliveCount, 0);
-    this.hud.setMission(this.stage, stageText(this.stage, this.level));
+    this.hud.setMission(this.stage, stageText(this.stage, this.level, this.bossDead));
   }
 
   _announceStage(first = false) {
@@ -240,14 +256,14 @@ export class Game {
       this.hud.toast(`NIVEL ${this.level.id}: ${this.level.name}`, 'mission', 4200);
       this.hud.toast('¡Los zombis te han detectado! No pueden entrar en la zona segura', 'warn', 5200);
       this.hud.toast('WASD mover · Mouse apuntar · Clic disparar · 1/2 o rueda: cambiar arma', 'info', 7000);
-      this.hud.toast('No hay recarga: recoge cajas de munición', 'pickup', 7000);
+      this.hud.toast('R recargar (tarda un momento) · recoge cajas de munición', 'pickup', 7000);
     }
   }
 
   _setStage(stage) {
     if (stage === this.stage) return;
     this.stage = stage;
-    this.hud.setMission(stage, stageText(stage, this.level));
+    this.hud.setMission(stage, stageText(stage, this.level, this.bossDead));
     if (stage === MissionStage.DEVELOPMENT) this.hud.toast('Has salido de la zona segura: ¡corre!', 'warn', 3500);
     else this.hud.toast('¡Señal de rescate fuerte! Busca la entrada', 'mission', 3500);
   }
@@ -256,6 +272,7 @@ export class Game {
   handleSelectWeapon(slot) {
     if (!this.state.is(GameState.PLAYING)) return;
     if (this.weapons.select(slot)) {
+      this._cancelReload();
       this.audio.switchWeapon();
       this.hud.setWeapon(this.weapons.current, this.ammo);
     }
@@ -268,10 +285,53 @@ export class Game {
     this.handleSelectWeapon(slots[(i + dir + slots.length) % slots.length]);
   }
 
-  /** Un clic = un disparo. Sin munición no se dispara. */
+  /** R: recarga el arma actual con animación (no se puede disparar mientras tanto). */
+  handleReload() {
+    if (!this.state.is(GameState.PLAYING) || this.reloading) return;
+    const id = this.weapons.current.id;
+    if (!this.ammo.canReload(id)) {
+      if (this.ammo.get(id) === 0) this.hud.toast('SIN MUNICIÓN — busca una caja de suministros', 'warn', 1500);
+      else if (this.ammo.mag(id) >= this.ammo.magazineSize(id)) this.hud.toast('El cargador ya está lleno', 'info', 1100);
+      return;
+    }
+    this.reloading = { id, t: 0, dur: this.ammo.reloadTime(id), mid: false };
+    this.audio.reloadOut();
+    this.hud.setReload(0);
+  }
+
+  _cancelReload() {
+    if (!this.reloading) return;
+    this.reloading = null;
+    this.weapons.setReloadProgress(-1);
+    this.hud.setReload(null);
+  }
+
+  _updateReload(dt) {
+    const r = this.reloading;
+    if (!r) return;
+    r.t += dt;
+    const p = Math.min(1, r.t / r.dur);
+    this.weapons.setReloadProgress(p);
+    this.hud.setReload(p);
+    if (!r.mid && p >= 0.5) { r.mid = true; this.audio.reloadIn(); }
+    if (p >= 1) {
+      this.ammo.reload(r.id);
+      this._cancelReload();
+      this.audio.reloadEnd();
+      this.hud.setAmmo(this.weapons.current, this.ammo);
+    }
+  }
+
+  /** Un clic = un disparo (del cargador). Con el cargador vacío se recarga solo si queda reserva. */
   handleFire() {
-    if (!this.state.is(GameState.PLAYING)) return;
+    if (!this.state.is(GameState.PLAYING) || this.reloading) return;
     const weapon = this.weapons.current;
+    if (!this.ammo.canFire(weapon.id)) {
+      this.audio.empty();
+      if (this.ammo.canReload(weapon.id)) this.handleReload();
+      else this.hud.toast('SIN MUNICIÓN — busca una caja de suministros', 'warn', 1500);
+      return;
+    }
     const cam = this.view.camera;
     const origin = cam.getWorldPosition(new THREE.Vector3());
     const dir = cam.getWorldDirection(new THREE.Vector3());
@@ -296,7 +356,7 @@ export class Game {
         this.kills++;
         this.audio.zombieDie();
         this.hud.setCounts(this.zombies.aliveCount, this.kills);
-        this.hud.toast('Zombi eliminado', 'info', 1100);
+        if (!r.zombie?.isBoss) this.hud.toast('Zombi eliminado', 'info', 1100);
       }
     } else if (r.surfacePoint) {
       this.particles.emit(r.surfacePoint, 7, 0xd8d2c4, 2.2, 0.3, 8);
@@ -304,6 +364,7 @@ export class Game {
   }
 
   _onZombieState(zombie, st) {
+    if (st === ZombieState.DEAD && zombie.isBoss) { this._onBossDead(); return; }
     if (st === ZombieState.ACTIVE) {
       if (this.time - this._lastGrowl > 0.5) { this._lastGrowl = this.time; this.audio.growl(); }
       if (this.time - this._lastAlert > 4) {
@@ -311,6 +372,34 @@ export class Game {
         this.hud?.toast('¡Un zombi te ha detectado!', 'warn', 1600);
       }
     }
+  }
+
+  /** Cada vez que el jefe pierde `waveEvery` de vida invoca entre waveMin y waveMax zombis al azar (sin tope fijo). */
+  _onBossHit(boss) {
+    if (boss.health <= 0) return;                       // la muerte la gestiona _onBossDead
+    this.hud.setBoss(boss.health / boss.maxHealth);
+    const cfg = this.level.boss;
+    const waves = Math.floor((boss.maxHealth - boss.health) / cfg.waveEvery);
+    while (this.bossWaves < waves) {
+      this.bossWaves++;
+      const n = cfg.waveMin + Math.floor(Math.random() * (cfg.waveMax - cfg.waveMin + 1));
+      const spawned = this.zombies.summon(n, this.player.position);
+      if (spawned.length) {
+        this.audio.growl();
+        this.hud.toast(`¡${cfg.name} invoca ${spawned.length} zombis más!`, 'warn', 2600);
+      }
+    }
+  }
+
+  _onBossDead() {
+    this.bossDead = true;
+    this.extraction.setLocked(false);
+    this.hud.setBoss(null);
+    this.zombies.collapseExtras();                  // la horda invocada se desploma con él
+    this.hud.setMission(this.stage, stageText(this.stage, this.level, true));
+    this.hud.toast(`¡${this.level.boss.name} ELIMINADO! Sus zombis se desploman y la extracción está abierta`, 'mission', 6000);
+    this.audio.zombieDie();
+    this.audio.victory();
   }
 
   _tryCollect(item) {
@@ -398,10 +487,14 @@ export class Game {
     const dExtract = Math.hypot(this.extraction.center.x - player.position.x, this.extraction.center.z - player.position.z);
     if (this.stage === MissionStage.START && player.position.z < SAFE_ZONE.z1 - 3) this._setStage(MissionStage.DEVELOPMENT);
     if (this.stage !== MissionStage.FINAL && dExtract < CONFIG.mission.finalStageDistance) this._setStage(MissionStage.FINAL);
-    if (this.extraction.contains(player.position)) { this.victory(); return; }
+    if (this.extraction.contains(player.position)) {
+      if (!this.extraction.locked) { this.victory(); return; }
+      if (this.time - this._lastLockMsg > 3) { this._lastLockMsg = this.time; this.hud.toast(`Zona sellada: derrota a ${this.level.boss.name} para abrirla`, 'warn', 2600); }
+    }
 
     // 6) arma y HUD
     const look = this.input.consumeLook();
+    this._updateReload(dt);
     this.weapons.update(dt, { speed: player.speed, lookX: look.x, lookY: look.y });
     this._updateHud(dt, dExtract);
   }

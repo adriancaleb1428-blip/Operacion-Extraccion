@@ -14,6 +14,7 @@ export class InputManager {
     this.onFire = null;         // () => void
     this.onSelectSlot = null;   // (slot:number) => void
     this.onCycleWeapon = null;  // (dir:+1|-1) => void  (rueda del mouse)
+    this.onReload = null;       // () => void  (tecla R)
     this._lastWheel = 0;
 
     this._onKeyDown = (e) => {
@@ -23,6 +24,7 @@ export class InputManager {
       if (!this.enabled) return;
       if (e.code === 'Digit1' || e.code === 'Numpad1') this.onSelectSlot?.(1);
       else if (e.code === 'Digit2' || e.code === 'Numpad2') this.onSelectSlot?.(2);
+      else if (e.code === 'KeyR') this.onReload?.();
     };
     this._onKeyUp = (e) => this.keys.delete(e.code);
     this._onMouseDown = (e) => {

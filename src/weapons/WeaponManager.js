@@ -38,6 +38,7 @@ export class WeaponManager {
     this.bobPhase = 0;
     this.sway = new THREE.Vector2();
     this.flashTexture = null;
+    this.reloadT = -1;    // progreso 0..1 de la recarga en curso (-1 = no recarga)
   }
 
   async load(assets) {
@@ -60,9 +61,16 @@ export class WeaponManager {
     this.current = next;
     next.root.visible = true;
     this.equipT = silent ? 1 : 0; // animación de "sacar" el arma
+    this.setReloadProgress(-1);
     this.flashTime = 0;
     next.flash.visible = false;
     return true;
+  }
+
+  /** Progreso de la recarga (0..1) o -1 para cancelarla: mueve el arma y el cargador de utilería. */
+  setReloadProgress(t) {
+    this.reloadT = t;
+    if (t < 0) for (const w of this.weapons) w.magMesh.visible = false;
   }
 
   /** Dispara la animación de retroceso + fogonazo. */
@@ -101,12 +109,33 @@ export class WeaponManager {
     this.kickAmount = Math.max(0, this.kickAmount - dt * 9);
     const k = this.kickAmount;
 
+    // Recarga: baja y gira el arma (0-20 %), mantiene mientras cambia el cargador (20-80 %) y la devuelve (80-100 %)
+    let pose = 0, roll = 0;
+    if (this.reloadT >= 0) {
+      const r = this.reloadT;
+      pose = r < 0.2 ? r / 0.2 : r > 0.8 ? (1 - r) / 0.2 : 1;
+      pose = pose * pose * (3 - 2 * pose);
+      roll = pose * 0.55;
+      const mag = w.magMesh;
+      if (r > 0.22 && r < 0.48) {          // el cargador viejo cae
+        const f = (r - 0.22) / 0.26;
+        mag.visible = true;
+        mag.position.set(w.magHome.x, w.magHome.y - f * f * 0.32, w.magHome.z);
+      } else if (r >= 0.52 && r < 0.78) {  // el nuevo sube y encaja
+        const f = (r - 0.52) / 0.26;
+        mag.visible = true;
+        mag.position.set(w.magHome.x, w.magHome.y - (1 - f) * 0.2, w.magHome.z);
+      } else {
+        mag.visible = false;
+      }
+    }
+
     w.root.position.set(
-      w.basePosition.x + bobX + this.sway.x,
-      w.basePosition.y + bobY + this.sway.y - (1 - e) * 0.32,
-      w.basePosition.z + k * w.config.kick,
+      w.basePosition.x + bobX + this.sway.x - pose * 0.035,
+      w.basePosition.y + bobY + this.sway.y - (1 - e) * 0.32 - pose * 0.13,
+      w.basePosition.z + k * w.config.kick + pose * 0.03,
     );
-    w.root.rotation.set(k * 0.07 - (1 - e) * 0.7, this.sway.x * 1.5, 0);
+    w.root.rotation.set(k * 0.07 - (1 - e) * 0.7 + pose * 0.28, this.sway.x * 1.5, roll);
 
     if (this.flashTime > 0) {
       this.flashTime -= dt;

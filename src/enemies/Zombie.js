@@ -27,14 +27,18 @@ export class Zombie {
     this.spawn = { x: spawn.x, z: spawn.z };
 
     // --- datos de juego ---
-    this.maxHealth = CONFIG.combat.zombieHealth; // RF07: 2 puntos de resistencia
+    this.maxHealth = type.health ?? CONFIG.combat.zombieHealth; // RF07: 2 puntos de resistencia (el jefe tiene más)
+    this.isBoss = !!type.boss;
+    this.isExtra = false;   // zombi de reserva (se invoca durante el jefe)
+    this.dormant = false;   // zombi de reserva que aún no ha aparecido
+    this.onDamage = null;   // (zombie, amount) tras cada impacto
     this.health = this.maxHealth;
     this.speed = type.speed * speedMul;
     this.detectionRange = detect ?? type.detect;
     this.loseFactor = type.loseFactor;
     this.baseDetect = this.detectionRange;   // valores propios (el modo caza los amplía temporalmente)
     this.baseLoseFactor = this.loseFactor;
-    this.radius = 0.45;
+    this.radius = type.radius ?? 0.45;
     this.state = ZombieState.IDLE;
     this.heading = 0;
     this.stuckTime = 0;
@@ -63,12 +67,16 @@ export class Zombie {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const cloned = mats.map((m) => m.clone());
       o.material = Array.isArray(o.material) ? cloned : cloned[0];
-      for (const m of cloned) if (m.emissive) this.materials.push({ m, base: m.emissive.clone() });
+      for (const m of cloned) {
+        if (!m.emissive) continue;
+        if (type.tint !== undefined) m.emissive.setHex(type.tint);
+        this.materials.push({ m, base: m.emissive.clone() });
+      }
     });
 
     // Hitbox invisible (cilindro) usado por el Raycaster: barato y fiable con cualquier modelo
     this.hitbox = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.48, type.height, 8),
+      new THREE.CylinderGeometry(this.radius + 0.03, this.radius + 0.03, type.height, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     this.hitbox.position.y = type.height / 2;
@@ -170,11 +178,10 @@ export class Zombie {
     if (!this.isAlive) return { hit: false, killed: false };
     this.health = Math.max(0, this.health - amount);
     this.hurt = 1;
-    if (this.health <= 0) {
-      this.die();
-      return { hit: true, killed: true };
-    }
-    return { hit: true, killed: false };
+    const killed = this.health <= 0;
+    if (killed) this.die();
+    this.onDamage?.(this, amount);
+    return { hit: true, killed };
   }
 
   die() {
@@ -184,8 +191,19 @@ export class Zombie {
     this.onStateChange?.(this, this.state);
   }
 
+  /** Zombi de reserva: oculto, sin vida y fuera del mapa hasta que se invoque (respawnAt). */
+  makeDormant() {
+    this.state = ZombieState.DEAD;
+    this.dormant = true;
+    this.group.visible = false;
+    this.hitbox.layers.set(31);
+    this.mixer?.stopAllAction();
+    this.position.set(0, -50, 0);
+  }
+
   /** Reinicia el zombi a su estado original (reinicio de partida). */
   reset() {
+    this.dormant = false;
     this.health = this.maxHealth;
     this.state = ZombieState.IDLE;
     this.alertAt = 0;
@@ -202,6 +220,7 @@ export class Zombie {
 
   /** Animación visual (no afecta a la lógica). */
   update(dt, time) {
+    if (this.dormant) return;
     // Parpadeo rojo al recibir un impacto
     if (this.hurt > 0) {
       this.hurt = Math.max(0, this.hurt - dt * 4);

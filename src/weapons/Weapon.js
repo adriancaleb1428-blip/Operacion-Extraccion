@@ -54,6 +54,14 @@ export class Weapon {
     this.root.add(this.flash);
     this.flashMaterial = mat;
 
+    // Cargador de utilería: cae y vuelve a subir durante la animación de recarga
+    this.magMaterial = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.5, metalness: 0.7 });
+    this.magMesh = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.085, 0.048), this.magMaterial);
+    this.magHome = new THREE.Vector3(0, -0.075, config.model.length * 0.05);
+    this.magMesh.position.copy(this.magHome);
+    this.magMesh.visible = false;
+    this.root.add(this.magMesh);
+
     this.root.visible = false;
   }
 
@@ -73,5 +81,7 @@ export class Weapon {
   dispose() {
     this.flash.children.forEach((c) => c.geometry.dispose());
     this.flashMaterial.dispose();
+    this.magMesh.geometry.dispose();
+    this.magMaterial.dispose();
   }
 }

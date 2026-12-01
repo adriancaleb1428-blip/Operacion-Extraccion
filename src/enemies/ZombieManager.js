@@ -27,6 +27,9 @@ export class ZombieManager {
     this.hunting = false;
     this.alertWindow = [0, 0]; // [min, max] s: cuándo se da cuenta cada zombi al empezar la partida
     this.clock = 0;
+    this.level = null;
+    this.boss = null;                 // jefe final (si el nivel tiene)
+    this.onZombieDamaged = null;      // (zombie, amount) tras cada impacto
   }
 
   /**
@@ -34,6 +37,7 @@ export class ZombieManager {
    * @param {{safeZone:object, respawnPoints:object[], spec:{respawnDelay:number, speedMul:number}}} level
    */
   configure(level) {
+    this.level = level;
     this.flow = new FlowField(this.collision);
     this.ai = new ZombieAI(this.collision, this.flow);
     this.ai.noEntry = level.safeZone;
@@ -46,7 +50,10 @@ export class ZombieManager {
 
   /** Carga los GLB necesarios (uno por modelo distinto) y crea los zombis. */
   async spawnAll(spawns) {
-    const modelKeys = [...new Set(spawns.map((s) => CONFIG.ZOMBIE_TYPES[s.type].model))];
+    const bossCfg = this.level?.boss ?? null;
+    const types = new Set(spawns.map((s) => s.type));
+    if (bossCfg) ['boss', 'walker', 'runner', 'lurker'].forEach((t) => types.add(t));
+    const modelKeys = [...new Set([...types].map((t) => CONFIG.ZOMBIE_TYPES[t].model))];
     const models = {};
     await Promise.all(
       modelKeys.map(async (key) => {
@@ -55,26 +62,47 @@ export class ZombieManager {
       }),
     );
 
-    spawns.forEach((s, i) => {
-      const key = CONFIG.ZOMBIE_TYPES[s.type].model;
-      const z = new Zombie({
-        id: i,
+    const make = (id, s, typeName) => {
+      const key = CONFIG.ZOMBIE_TYPES[typeName].model;
+      return new Zombie({
+        id,
         spawn: s,
-        typeName: s.type,
+        typeName,
         model: models[key],
         detect: s.detect,
         modelRotationY: ((CONFIG.ZOMBIE_MODELS[key].rotationY ?? 0) * Math.PI) / 180,
         speedMul: this.speedMul,
       });
-      z.onStateChange = (zomb, st) => {
-        this._rebuildCaches();
-        if (st === ZombieState.DEAD && this.respawnDelay > 0) this._queue.push({ z: zomb, t: this.respawnDelay + Math.random() * CONFIG.RESPAWN.jitter });
-        this.onStateChange?.(zomb, st);
-      };
-      this.scene.add(z.group);
-      this.zombies.push(z);
-    });
+    };
+    spawns.forEach((s, i) => this._register(make(i, s, s.type)));
+    if (bossCfg) {
+      this.boss = this._register(make(spawns.length, bossCfg, 'boss'));
+      // reserva de zombis para las oleadas del jefe (aparecen al azar; no hay una cantidad fija)
+      for (let i = 0; i < (bossCfg.reserve ?? 0); i++) {
+        const t = i % 10 < 6 ? 'walker' : i % 10 < 8 ? 'runner' : 'lurker';
+        const z = make(1000 + i, { x: 0, z: -50 }, t);
+        z.isExtra = true;
+        z.makeDormant();
+        this._register(z);
+      }
+    }
     this._rebuildCaches();
+  }
+
+  /** Conecta eventos del zombi con el manager (reaparición, reserva, daño) y lo añade a la escena. */
+  _register(z) {
+    z.onStateChange = (zomb, st) => {
+      this._rebuildCaches();
+      if (st === ZombieState.DEAD && !zomb.isBoss) {
+        if (zomb.isExtra) this._queue.push({ z: zomb, t: 8, pool: true });   // el cadáver desaparece y vuelve a la reserva
+        else if (this.respawnDelay > 0) this._queue.push({ z: zomb, t: this.respawnDelay + Math.random() * CONFIG.RESPAWN.jitter });
+      }
+      this.onStateChange?.(zomb, st);
+    };
+    z.onDamage = (zomb, amount) => this.onZombieDamaged?.(zomb, amount);
+    this.scene.add(z.group);
+    this.zombies.push(z);
+    return z;
   }
 
   _rebuildCaches() {
@@ -98,7 +126,7 @@ export class ZombieManager {
     this._separate();
     this._updateRespawn(dt, player);
     this._updateAlerts(dt);
-    for (const z of this.zombies) z.update(dt, time);
+    for (const z of this.zombies) if (!z.dormant) z.update(dt, time);
   }
 
   /** MODO CAZA: todos detectan al jugador desde cualquier punto (y los que ya están en pie pasan a ACTIVO sin avisar). */
@@ -129,6 +157,7 @@ export class ZombieManager {
       const q = this._queue[i];
       q.t -= dt;
       if (q.t > 0) continue;
+      if (q.pool) { this._queue.splice(i, 1); q.z.makeDormant(); continue; }
       const p = this._pickRespawnPoint(player);
       if (!p) { q.t = 1; continue; }            // reintenta en 1 s
       this._queue.splice(i, 1);
@@ -136,6 +165,37 @@ export class ZombieManager {
       this._rebuildCaches();
       this.onRespawn?.(q.z);
     }
+  }
+
+  /** Invoca `count` zombis de la reserva en puntos de calle a 45–95 m del jugador (ya cazando). Devuelve los invocados. */
+  summon(count, player) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const pool = this.zombies.filter((z) => z.isExtra && z.dormant);
+      if (!pool.length) break;
+      const p = this._pickPointBetween(player, 45, 95) ?? this._pickRespawnPoint(player);
+      if (!p) break;
+      const z = pool[Math.floor(Math.random() * pool.length)];
+      z.respawnAt(p.x, p.z, CONFIG.HUNT);
+      out.push(z);
+    }
+    this._rebuildCaches();
+    return out;
+  }
+
+  /** Al caer el jefe, los zombis que había invocado se desploman (los normales siguen). */
+  collapseExtras() {
+    for (const z of this.zombies) if (z.isExtra && z.isAlive) z.die();
+  }
+
+  _pickPointBetween(player, min, max) {
+    const pts = this.respawnPoints;
+    for (let tries = 0; tries < 80 && pts.length; tries++) {
+      const p = pts[Math.floor(Math.random() * pts.length)];
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d >= min && d <= max) return p;
+    }
+    return null;
   }
 
   _pickRespawnPoint(player) {
@@ -174,8 +234,9 @@ export class ZombieManager {
 
   /** Devuelve el primer zombi VIVO que toca al jugador (RF09) o null. */
   findContact(player, playerRadius) {
-    const reach = Math.max(CONFIG.combat.contactDistance, playerRadius + 0.5);
+    const base = Math.max(CONFIG.combat.contactDistance, playerRadius + 0.5);
     for (const z of this._alive) {
+      const reach = Math.max(base, z.radius + playerRadius + 0.2);   // el jefe, más grande, alcanza desde más lejos
       if (Math.hypot(z.position.x - player.x, z.position.z - player.z) <= reach) return z;
     }
     return null;
@@ -195,7 +256,7 @@ export class ZombieManager {
   /** Reinicia todos los zombis a su posición inicial. `hunt` = true: empiezan ya cazando (partida); false: inactivos (menú). */
   resetAll(hunt = false) {
     this._queue.length = 0;
-    for (const z of this.zombies) z.reset();
+    for (const z of this.zombies) { z.reset(); if (z.isExtra) z.makeDormant(); }
     this._rebuildCaches();
     this.setHunt(hunt);
   }
@@ -206,6 +267,7 @@ export class ZombieManager {
       z.dispose();
     }
     this.zombies.length = 0;
+    this.boss = null;
     this._queue.length = 0;
     this._rebuildCaches();
   }

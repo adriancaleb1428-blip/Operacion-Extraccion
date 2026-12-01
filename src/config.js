@@ -2,7 +2,7 @@
  * CONFIGURACIÓN CENTRAL DEL JUEGO
  * ---------------------------------------------------------------------------
  * Aquí se ajusta casi todo el balance sin tocar la lógica:
- *   - Munición inicial / máxima por arma  -> WEAPONS[i].ammo
+ *   - Munición total / cargador / recarga -> WEAPONS[i].ammo (initial, max, magazine, reloadTime)
  *   - Munición que da cada caja           -> COLLECTIBLES.ammoBox
  *   - Velocidad / detección de zombis     -> ZOMBIE_TYPES; modo caza -> HUNT; reaparición -> RESPAWN
  *   - Zombis, ventana de alerta y cajas por nivel -> LEVEL_SPECS en levelData.js
@@ -49,7 +49,7 @@ export const CONFIG = {
         rotationY: 180,             // los GLB de Quaternius apuntan a +Z: se giran 180° para apuntar a -Z (grados)
         viewPosition: [0.14, -0.17, -0.5], // posición en primera persona (x derecha, y arriba, z adelante negativa)
       },
-      ammo: { initial: 14, max: 60 },
+      ammo: { initial: 14, max: 60, magazine: 12, reloadTime: 1.4 },   // initial/max = balas TOTALES (cargador + reserva)
       range: 140,
       damage: 1,
       kick: 0.07,
@@ -65,7 +65,7 @@ export const CONFIG = {
         rotationY: 180,
         viewPosition: [0.11, -0.12, -0.36],
       },
-      ammo: { initial: 10, max: 36 },
+      ammo: { initial: 10, max: 36, magazine: 9, reloadTime: 1.0 },
       range: 70,
       damage: 1,
       kick: 0.09,
@@ -94,6 +94,8 @@ export const CONFIG = {
     walker: { speed: 2.3, detect: 15, loseFactor: 1.8, model: 'a', height: 1.8 },
     runner: { speed: 3.7, detect: 12, loseFactor: 1.6, model: 'b', height: 1.85 },
     lurker: { speed: 1.9, detect: 24, loseFactor: 1.5, model: 'c', height: 1.75 },
+    // JEFE FINAL (nivel 3): enorme, lento, mucha vida (health = impactos necesarios), radio de colisión grande y teñido de rojo
+    boss: { speed: 1.9, detect: 30, loseFactor: 3, model: 'c', height: 5.2, radius: 1.1, health: 24, tint: 0x6a0c0c, boss: true },
   },
 
   // Modelos GLB de zombis disponibles (se asignan por tipo). Agrega más y referencia su clave.

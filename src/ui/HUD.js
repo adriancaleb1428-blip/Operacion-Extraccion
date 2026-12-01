@@ -10,7 +10,7 @@ export class HUD {
     this.root = $('hud');
     this.el = {
       weaponName: $('weapon-name'), ammoCur: $('ammo-current'), ammoMax: $('ammo-max'), ammoBox: this.root.querySelector('.ammo'),
-      ammoWarn: $('ammo-warning'), stage: $('mission-stage'), missionText: $('mission-text'), arrow: $('objective-arrow'),
+      ammoWarn: $('ammo-warning'), bossBar: $('boss-bar'), bossFill: $('boss-fill'), bossName: $('boss-name'), reload: $('reload-bar'), reloadFill: $('reload-bar').firstElementChild, stage: $('mission-stage'), missionText: $('mission-text'), arrow: $('objective-arrow'),
       dist: $('objective-dist'), heading: $('heading'), level: $('level-label'), objective: this.root.querySelector('.objective'), threatCount: $('threat-count'), threat: $('threat'), left: $('zombies-left'), kills: $('kills'),
       toasts: $('toasts'), hit: $('hitmarker'), danger: $('vignette-danger'), hurt: $('vignette-hurt'), radar: $('radar'),
     };
@@ -36,12 +36,25 @@ export class HUD {
   }
 
   setAmmo(weapon, ammo) {
-    const cur = ammo.get(weapon.id);
+    const cur = ammo.mag(weapon.id), res = ammo.reserve(weapon.id);
     this._set('ammo', this.el.ammoCur, String(cur));
-    this._set('ammomax', this.el.ammoMax, `/ ${ammo.max(weapon.id)}`);
-    this.el.ammoBox.classList.toggle('low', cur <= 3);
-    this._set('warn', this.el.ammoWarn, cur === 0 ? 'SIN MUNICIÓN — busca cajas' : cur <= 3 ? 'MUNICIÓN BAJA' : '');
+    this._set('ammomax', this.el.ammoMax, `/ ${res}`);
+    this.el.ammoBox.classList.toggle('low', cur <= 2);
+    this._set('warn', this.el.ammoWarn, cur === 0 ? (res > 0 ? 'PULSA R PARA RECARGAR' : 'SIN MUNICIÓN — busca cajas') : cur <= 2 ? 'CARGADOR BAJO' : '');
     CONFIG.WEAPONS.forEach((w, i) => this._set(`slotammo${i}`, this.slots[i].ammo, String(ammo.get(w.id))));
+  }
+
+  /** Barra de vida del jefe: fracción 0..1, o null para ocultarla. */
+  setBoss(frac, name) {
+    this.el.bossBar.classList.toggle('hidden', frac === null);
+    if (name) this._set('bossname', this.el.bossName, `JEFE · ${name}`);
+    if (frac !== null) this.el.bossFill.style.width = `${Math.max(0, Math.round(frac * 100))}%`;
+  }
+
+  /** Barra de recarga: progreso 0..1, o null para ocultarla. */
+  setReload(p) {
+    this.el.reload.classList.toggle('hidden', p === null);
+    if (p !== null) this.el.reloadFill.style.width = `${Math.round(p * 100)}%`;
   }
 
   setMission(stage, text) {
@@ -111,8 +124,8 @@ export class HUD {
       // al rotar por -yaw, "adelante" queda hacia arriba del radar
       const rx = dx * cos - dz * sin, rz = dx * sin + dz * cos;
       const px = h + (rx / range) * (h - 4), py = h + (rz / range) * (h - 4);
-      c.fillStyle = z.state === 'ACTIVO' ? '#ff3b2a' : '#ffb347';
-      c.beginPath(); c.arc(px, py, z.state === 'ACTIVO' ? 4 : 3, 0, Math.PI * 2); c.fill();
+      c.fillStyle = z.isBoss ? '#ff3bd0' : z.state === 'ACTIVO' ? '#ff3b2a' : '#ffb347';
+      c.beginPath(); c.arc(px, py, z.isBoss ? 7 : z.state === 'ACTIVO' ? 4 : 3, 0, Math.PI * 2); c.fill();
     }
     c.fillStyle = '#7dffb0';
     c.beginPath(); c.moveTo(h, h - 7); c.lineTo(h - 5, h + 5); c.lineTo(h + 5, h + 5); c.closePath(); c.fill();

@@ -24,6 +24,9 @@ export class ExtractionZone {
     const inner = new THREE.Mesh(new THREE.RingGeometry(this.radius * 0.45, this.radius * 0.5, 40), ring.material);
     inner.rotation.x = -Math.PI / 2; inner.position.y = 0.07;
     this.group.add(disc, ring, inner);
+    this.disc = disc;
+    this.ring = ring;
+    this.locked = false;
 
     // Haz de luz corto (la zona está escondida: solo se ve al acercarse)
     this.beam = new THREE.Mesh(
@@ -50,6 +53,16 @@ export class ExtractionZone {
 
     scene.add(this.group);
     this.disposables.push(disc.geometry, disc.material, ring.geometry, ring.material, inner.geometry, this.beam.geometry, this.beam.material, sign.geometry, sign.material, signTex);
+  }
+
+  /** Sellada (rojo, no cuenta como victoria) o abierta (verde). Se usa con el jefe final. */
+  setLocked(locked) {
+    this.locked = locked;
+    const c = locked ? 0xff3b2a : 0x35ff7a;
+    this.disc.material.color.setHex(c);
+    this.ring.material.color.setHex(c);
+    this.beam.material.color.setHex(locked ? 0xd82a18 : 0x18d86a);
+    this.light.color.setHex(c);
   }
 
   /** ¿El jugador está dentro de la zona? (plano XZ) */

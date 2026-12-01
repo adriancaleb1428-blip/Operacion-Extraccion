@@ -73,6 +73,10 @@ export class AudioManager {
       this._tone({ type: 'triangle', f0: 220, f1: 60, dur: 0.12, vol: 0.5 });
     }
   }
+  /** Recarga: soltar cargador (clic metálico), meter el nuevo (golpe seco) y montar el arma (cerrojo). */
+  reloadOut() { this._burst({ dur: 0.05, freq: 3500, vol: 0.3, type: 'highpass' }); this._tone({ type: 'square', f0: 700, f1: 420, dur: 0.07, vol: 0.12, delay: 0.03 }); }
+  reloadIn() { this._burst({ dur: 0.07, freq: 1800, vol: 0.4 }); this._tone({ type: 'triangle', f0: 260, f1: 120, dur: 0.1, vol: 0.3 }); }
+  reloadEnd() { this._tone({ type: 'square', f0: 1100, f1: 800, dur: 0.05, vol: 0.14 }); this._tone({ type: 'square', f0: 650, f1: 900, dur: 0.06, vol: 0.14, delay: 0.09 }); this._burst({ dur: 0.05, freq: 3000, vol: 0.25, type: 'highpass', delay: 0.09 }); }
   empty() { this._tone({ type: 'square', f0: 1700, f1: 1500, dur: 0.04, vol: 0.12 }); }
   switchWeapon() { this._burst({ dur: 0.05, freq: 3000, vol: 0.25, type: 'highpass' }); this._tone({ type: 'square', f0: 900, f1: 600, dur: 0.05, vol: 0.1, delay: 0.05 }); }
   hit() { this._burst({ dur: 0.08, freq: 900, vol: 0.5 }); this._tone({ type: 'sine', f0: 180, f1: 70, dur: 0.1, vol: 0.4 }); }
