@@ -39,8 +39,9 @@ export class HUD {
     const cur = ammo.mag(weapon.id), res = ammo.reserve(weapon.id);
     this._set('ammo', this.el.ammoCur, String(cur));
     this._set('ammomax', this.el.ammoMax, `/ ${res}`);
-    this.el.ammoBox.classList.toggle('low', cur <= 2);
-    this._set('warn', this.el.ammoWarn, cur === 0 ? (res > 0 ? 'PULSA R PARA RECARGAR' : 'SIN MUNICIÓN — busca cajas') : cur <= 2 ? 'CARGADOR BAJO' : '');
+    const low = Math.max(2, Math.round(ammo.magazineSize(weapon.id) * 0.2));
+    this.el.ammoBox.classList.toggle('low', cur <= low);
+    this._set('warn', this.el.ammoWarn, cur === 0 ? (res > 0 ? 'PULSA R PARA RECARGAR' : 'SIN MUNICIÓN — busca cajas') : cur <= low ? 'CARGADOR BAJO' : '');
     CONFIG.WEAPONS.forEach((w, i) => this._set(`slotammo${i}`, this.slots[i].ammo, String(ammo.get(w.id))));
   }
 

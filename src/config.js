@@ -2,7 +2,7 @@
  * CONFIGURACIÓN CENTRAL DEL JUEGO
  * ---------------------------------------------------------------------------
  * Aquí se ajusta casi todo el balance sin tocar la lógica:
- *   - Munición total / cargador / recarga -> WEAPONS[i].ammo (initial, max, magazine, reloadTime)
+ *   - Cargador / reserva / recarga        -> WEAPONS[i].ammo (magazine, reserveInitial, reserveMax, reloadTime)
  *   - Munición que da cada caja           -> COLLECTIBLES.ammoBox
  *   - Velocidad / detección de zombis     -> ZOMBIE_TYPES; modo caza -> HUNT; reaparición -> RESPAWN
  *   - Zombis, ventana de alerta y cajas por nivel -> LEVEL_SPECS en levelData.js
@@ -49,7 +49,8 @@ export const CONFIG = {
         rotationY: 180,             // los GLB de Quaternius apuntan a +Z: se giran 180° para apuntar a -Z (grados)
         viewPosition: [0.14, -0.17, -0.5], // posición en primera persona (x derecha, y arriba, z adelante negativa)
       },
-      ammo: { initial: 14, max: 60, magazine: 12, reloadTime: 1.4 },   // initial/max = balas TOTALES (cargador + reserva)
+      // magazine = balas por cargador · reserveInitial = reserva al empezar · reserveMax = tope de munición guardada
+      ammo: { magazine: 30, reserveInitial: 30, reserveMax: 120, reloadTime: 1.6 },
       range: 140,
       damage: 1,
       kick: 0.07,
@@ -65,7 +66,7 @@ export const CONFIG = {
         rotationY: 180,
         viewPosition: [0.11, -0.12, -0.36],
       },
-      ammo: { initial: 10, max: 36, magazine: 9, reloadTime: 1.0 },
+      ammo: { magazine: 15, reserveInitial: 15, reserveMax: 60, reloadTime: 1.2 },
       range: 70,
       damage: 1,
       kick: 0.09,
@@ -76,7 +77,7 @@ export const CONFIG = {
   COLLECTIBLES: {
     pickupRadius: 1.9,
     // Munición que otorga cada tipo de caja (se suma sin pasar el máximo del arma)
-    ammoBox: { rifle: 8, pistol: 6 },
+    ammoBox: { rifle: 20, pistol: 12 },
   },
 
   // MODO CAZA (desde que empieza la partida): TODOS los zombis detectan al jugador en cualquier punto del mapa

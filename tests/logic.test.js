@@ -26,20 +26,22 @@ const makeZombie = (x, z, type = 'walker', detect) =>
 test('RF02: munición independiente por arma con cargador y reserva, tope máximo', () => {
   const ammo = new AmmoSystem(CONFIG.WEAPONS);
   const [rf, pt] = CONFIG.WEAPONS.map((w) => w.ammo);
-  assert.equal(ammo.get('rifle'), rf.initial, 'total inicial');
-  assert.equal(ammo.mag('rifle'), Math.min(rf.magazine, rf.initial));
-  assert.equal(ammo.reserve('rifle'), rf.initial - ammo.mag('rifle'));
-  assert.equal(ammo.get('pistol'), pt.initial);
+  assert.equal(rf.magazine, 30); assert.equal(rf.reserveMax, 120);
+  assert.equal(pt.magazine, 15); assert.equal(pt.reserveMax, 60);
+  assert.equal(ammo.mag('rifle'), rf.magazine, 'cargador lleno al empezar');
+  assert.equal(ammo.reserve('rifle'), rf.reserveInitial);
+  assert.equal(ammo.get('pistol'), pt.magazine + pt.reserveInitial);
+  const total0 = ammo.get('rifle');
   ammo.consume('rifle');
-  assert.equal(ammo.get('rifle'), rf.initial - 1);
-  assert.equal(ammo.get('pistol'), pt.initial, 'la pistola no cambia');
+  assert.equal(ammo.get('rifle'), total0 - 1);
+  assert.equal(ammo.get('pistol'), pt.magazine + pt.reserveInitial, 'la pistola no cambia');
   while (ammo.consume('pistol'));
   assert.equal(ammo.mag('pistol'), 0, 'el cargador queda vacío');
   assert.equal(ammo.consume('pistol'), false, 'no se puede disparar con el cargador vacío');
   assert.equal(ammo.get('pistol'), ammo.reserve('pistol'), 'la reserva sigue intacta');
-  const room = ammo.max('rifle') - ammo.get('rifle');
-  assert.equal(ammo.add('rifle', 9999), room, 'solo añade hasta el máximo total');
-  assert.equal(ammo.get('rifle'), ammo.max('rifle'));
+  const room = ammo.max('rifle') - ammo.reserve('rifle');
+  assert.equal(ammo.add('rifle', 9999), room, 'solo añade hasta el máximo de reserva');
+  assert.equal(ammo.reserve('rifle'), 120);
   assert.equal(ammo.isFull('rifle'), true);
 });
 
@@ -56,12 +58,12 @@ test('RF02: recargar pasa balas de la reserva al cargador sin crear ni perder ba
   assert.equal(ammo.get('rifle'), total, 'el total no cambia al recargar');
   assert.equal(ammo.canReload('rifle'), false, 'cargador lleno');
   // sin reserva: no recarga
-  const empty = new AmmoSystem([{ id: 'x', ammo: { initial: 3, max: 10, magazine: 5 } }]);
-  assert.equal(empty.mag('x'), 3);
+  const empty = new AmmoSystem([{ id: 'x', ammo: { magazine: 5, reserveInitial: 0, reserveMax: 10 } }]);
+  assert.equal(empty.mag('x'), 5);
   empty.consume('x');
   assert.equal(empty.canReload('x'), false, 'sin reserva no se puede recargar');
   // reserva parcial
-  const part = new AmmoSystem([{ id: 'y', ammo: { initial: 7, max: 20, magazine: 5 } }]);
+  const part = new AmmoSystem([{ id: 'y', ammo: { magazine: 5, reserveInitial: 2, reserveMax: 20 } }]);
   while (part.consume('y'));
   assert.equal(part.reload('y'), 2, 'solo se mueve lo que hay en la reserva');
   assert.equal(part.mag('y'), 2);
@@ -111,7 +113,7 @@ test('RF07: un disparo que falla no reduce la resistencia; el muerto ya no es ob
   const miss = shooting.fire(weapon, origin, new THREE.Vector3(1, 0, -1).normalize());
   assert.ok(miss.fired && !miss.hit);
   assert.equal(z.health, 2);
-  assert.equal(ammo.get('rifle'), CONFIG.WEAPONS[0].ammo.initial - 1, 'el fallo gasta munición');
+  assert.equal(ammo.get('rifle'), CONFIG.WEAPONS[0].ammo.magazine + CONFIG.WEAPONS[0].ammo.reserveInitial - 1, 'el fallo gasta munición');
   shooting.fire(weapon, origin, fwd); shooting.fire(weapon, origin, fwd);
   assert.equal(z.state, ZombieState.DEAD);
   shooting.zombies._rebuildCaches();
@@ -280,10 +282,10 @@ for (const L of levels) {
     const b = L.spec.boss;
     const summoned = b ? (b.health / b.waveEvery) * ((b.waveMin + b.waveMax) / 2) * CONFIG.combat.zombieHealth : 0;
     const need = L.zombieSpawns.length * CONFIG.combat.zombieHealth + (b ? b.health : 0) + Math.round(summoned);
-    const rifle = CONFIG.WEAPONS[0].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'rifle').length * CONFIG.COLLECTIBLES.ammoBox.rifle;
-    const pistol = CONFIG.WEAPONS[1].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'pistol').length * CONFIG.COLLECTIBLES.ammoBox.pistol;
+    const rifle = CONFIG.WEAPONS[0].ammo.magazine + CONFIG.WEAPONS[0].ammo.reserveInitial + L.ammoBoxes.filter((b) => b.weapon === 'rifle').length * CONFIG.COLLECTIBLES.ammoBox.rifle;
+    const pistol = CONFIG.WEAPONS[1].ammo.magazine + CONFIG.WEAPONS[1].ammo.reserveInitial + L.ammoBoxes.filter((b) => b.weapon === 'pistol').length * CONFIG.COLLECTIBLES.ammoBox.pistol;
     assert.ok(rifle + pistol >= need, `munición total ${rifle + pistol} < impactos necesarios (${need})`);
-    assert.ok(rifle + pistol < need * 3.5, 'la munición no debe ser abundante');
+    assert.ok(rifle + pistol < need * 12, 'la munición no debe ser abundante');
   });
 }
 
