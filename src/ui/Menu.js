@@ -4,7 +4,7 @@
  */
 export class Menu {
   /** @param {{onPlay:()=>void, onResume:()=>void, onQuitToMenu:()=>void}} handlers */
-  constructor({ onPlay, onSelectLevel, onResume, onQuitToMenu, levelNames = [] }) {
+  constructor({ onPlay, onResume, onQuitToMenu }) {
     this.$ = (id) => document.getElementById(id);
     this.loading = this.$('loading');
     this.menu = this.$('menu');
@@ -13,14 +13,6 @@ export class Menu {
     this.credits = this.$('panel-credits');
 
     this.$('btn-play').addEventListener('click', onPlay);
-    const box = this.$('level-select');
-    levelNames.forEach((name, i) => {
-      const b = document.createElement('button');
-      b.className = 'btn btn-level';
-      b.textContent = `NIVEL ${i + 1} · ${name}`;
-      b.addEventListener('click', () => onSelectLevel(i));
-      box.appendChild(b);
-    });
     this.$('btn-instructions').addEventListener('click', () => this._panel(this.instructions));
     this.$('btn-credits').addEventListener('click', () => this._panel(this.credits));
     this.menu.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => this._panel(null)));

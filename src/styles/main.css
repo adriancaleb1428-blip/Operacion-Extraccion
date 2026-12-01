@@ -56,8 +56,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .btn-primary:hover, .btn-primary:focus-visible { background: linear-gradient(90deg, #f05a38, #b83a1c); }
 .screen-box .menu-buttons { margin: 1.6rem auto 0; }
 .btn-small { padding: 0.6rem 1.2rem; margin-top: 1rem; }
-.level-select { display: flex; flex-direction: column; gap: 0.45rem; }
-.btn-level { font-size: 0.78rem; padding: 0.6rem 1.1rem; letter-spacing: 0.14em; }
 #level-label { color: var(--text); font-weight: 700; }
 .asset-status { margin-top: 2rem; font-size: 0.72rem; color: var(--muted); letter-spacing: 0.06em; max-width: 520px; line-height: 1.5; }
 

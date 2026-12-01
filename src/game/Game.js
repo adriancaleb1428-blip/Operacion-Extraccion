@@ -68,10 +68,8 @@ export class Game {
   async init() {
     this.menu = new Menu({
       onPlay: () => this.startGame(0),
-      onSelectLevel: (i) => this.startGame(i),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.toMenu(),
-      levelNames: Array.from({ length: LEVEL_COUNT }, (_, i) => getLevel(i).name),
     });
     this.menu.showLoading('Construyendo la ciudad…');
 
@@ -412,7 +410,7 @@ export class Game {
     const p = this.player.position;
     const yaw = this.player.cameraController.yaw;
     this.hud.update(dt);
-    this.hud.updateRadar(p, yaw, this.zombies.zombies.filter((z) => z.isAlive));
+    this.hud.updateRadar(p, yaw, this.zombies.zombies.filter((z) => z.isAlive), 90);
     const th = this.zombies.threat(p, 25);
     this.hud.setThreat(th.count, th.nearest);
     this.hud.setCounts(this.zombies.aliveCount, this.kills);

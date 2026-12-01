@@ -87,13 +87,13 @@ const KINDS_3 = [ // extracción al norte (centro-este): hay que cruzar la ciuda
 /**
  * Cada nivel: mapa + clima + dificultad.
  *  zombies = población viva (se mantiene: cada zombi eliminado reaparece tras `respawnDelay` s lejos del jugador)
- *  alertWindow = [min, max] segundos tras empezar en los que cada zombi "se da cuenta" del jugador y empieza a cazarlo (escalonado: no llegan todos a la vez).
+ *  alertWindow = [min, max] segundos tras empezar en los que cada zombi empieza a cazar al jugador ([0, 0] = todos desde el primer instante).
  *  mix = [corte walker, corte runner] de un reparto aleatorio (el resto son lurker); speedMul = multiplicador de velocidad.
  */
 export const LEVEL_SPECS = [
   {
     id: 1, name: 'CIUDAD ABANDONADA', subtitle: 'Cruza el centro hasta el recinto de rescate.', seed: 0, mirrorX: false, kinds: KINDS_1,
-    zombies: 30, mix: [0.7, 0.88], speedMul: 1.0, respawnDelay: 14, ammoBoxes: 24, alertWindow: [8, 70],
+    zombies: 30, mix: [0.7, 0.88], speedMul: 1.0, respawnDelay: 14, ammoBoxes: 24, alertWindow: [0, 0],
     chokes: [[0, 80], [0, 28], [0, -30], [0, -80], [-55, 30], [-55, -80], [55, 80], [55, -30], [110, 30], [-110, -30], [110, -80], [-55, 130], [-110, 80], [55, 135]],
     theme: {
       fog: 0x2d2f38, fogDensity: 0.0125, hemiSky: 0x8d9bc0, hemiGround: 0x2b2a2e, hemiIntensity: 1.55, sun: 0xb7c4ff, sunIntensity: 1.35, moon: 0xdfe6ff,
@@ -102,7 +102,7 @@ export const LEVEL_SPECS = [
   },
   {
     id: 2, name: 'ZONA INDUSTRIAL', subtitle: 'Amanece entre contenedores y almacenes. Más zombis, más rápidos.', seed: 101, mirrorX: true, kinds: KINDS_2,
-    zombies: 40, mix: [0.58, 0.84], speedMul: 1.08, respawnDelay: 11, ammoBoxes: 30, alertWindow: [6, 55],
+    zombies: 36, mix: [0.6, 0.86], speedMul: 1.05, respawnDelay: 12, ammoBoxes: 30, alertWindow: [0, 0],
     theme: {
       fog: 0x40382e, fogDensity: 0.0135, hemiSky: 0xc0a98d, hemiGround: 0x2e2a26, hemiIntensity: 1.5, sun: 0xffc890, sunIntensity: 1.5, moon: 0xffe3b0,
       sky: [[0, '#14110f'], [0.35, '#2a2320'], [0.62, '#5a4636'], [0.78, '#a56a3a'], [0.9, '#e69a4a'], [1, '#8a5a38']],
@@ -110,7 +110,7 @@ export const LEVEL_SPECS = [
   },
   {
     id: 3, name: 'BARRIO INFECTADO', subtitle: 'El foco de la infección: noche roja, hordas y un recinto en el extremo norte.', seed: 202, mirrorX: false, kinds: KINDS_3,
-    zombies: 42, mix: [0.52, 0.82], speedMul: 1.1, respawnDelay: 12, ammoBoxes: 36, alertWindow: [8, 60],
+    zombies: 36, mix: [0.55, 0.84], speedMul: 1.08, respawnDelay: 11, ammoBoxes: 30, alertWindow: [0, 0],
     theme: {
       fog: 0x2e1618, fogDensity: 0.0155, hemiSky: 0xb07a80, hemiGround: 0x2a1c1e, hemiIntensity: 1.45, sun: 0xff9a9a, sunIntensity: 1.25, moon: 0xff9d8a,
       sky: [[0, '#0a0405'], [0.35, '#1f0a0e'], [0.62, '#42141a'], [0.78, '#7a2424'], [0.9, '#b8402a'], [1, '#5a1e1e']],
@@ -358,7 +358,7 @@ function buildRaw(spec) {
     ammoBoxes.push({ weapon: arng() < 0.55 ? 'rifle' : 'pistol', x: +p.x.toFixed(1), z: +p.z.toFixed(1) });
   }
 
-  // ---- zombis iniciales: guardianes del recinto, de las cajas y grupos en las calles (todos ≥ 60 m del inicio) ----
+  // ---- zombis iniciales: guardianes del recinto, de las cajas y grupos en las calles (todos ≥ 90 m del inicio) ----
   const zrng = mulberry32(31337 + S);
   const zombieSpawns = [
     { x: c.x1 + 12, z: c.z2 - 9, type: 'walker' }, { x: c.x2 - 7, z: c.z2 - 9, type: 'runner' },
@@ -366,7 +366,7 @@ function buildRaw(spec) {
   ];
   const ztype = () => { const r = zrng(); return r < spec.mix[0] ? 'walker' : r < spec.mix[1] ? 'runner' : 'lurker'; };
   const ok = (x, z) => inBounds(x, z) && !inSafe(x, z) && !inExtCompound(x, z, 2)
-    && Math.hypot(x - PLAYER_START.x, z - PLAYER_START.z) > 60 && freeAt(x, z, 0.6)
+    && Math.hypot(x - PLAYER_START.x, z - PLAYER_START.z) > 90 && freeAt(x, z, 0.6)
     && !zombieSpawns.some((o) => Math.hypot(o.x - x, o.z - z) < 3);
   for (const b of ammoBoxes.slice(2)) {
     if (zombieSpawns.length >= spec.zombies) break;

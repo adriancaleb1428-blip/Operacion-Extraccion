@@ -192,7 +192,10 @@ test('hay 3 niveles distintos (nombre, mapa y extracción)', () => {
   assert.equal(new Set(levels.map((L) => L.name)).size, 3);
   assert.equal(new Set(levels.map((L) => `${L.extraction.x},${L.extraction.z}`)).size, 3, 'cada nivel tiene su extracción');
   assert.notDeepEqual(levels[0].buildings, levels[1].buildings);
-  assert.ok(levels[0].spec.zombies < levels[1].spec.zombies && levels[1].spec.zombies < levels[2].spec.zombies, 'la dificultad sube');
+  const sp = levels.map((L) => L.spec);
+  assert.ok(sp[0].zombies < sp[1].zombies && sp[1].zombies <= sp[2].zombies, 'no baja la población');
+  assert.ok(sp[0].speedMul < sp[1].speedMul && sp[1].speedMul < sp[2].speedMul, 'la velocidad sube');
+  assert.ok(sp[0].respawnDelay > sp[2].respawnDelay, 'la reaparición se acelera');
 });
 
 for (const L of levels) {
@@ -211,7 +214,7 @@ for (const L of levels) {
 
   test(`nivel ${L.id}: los zombis iniciales empiezan lejos del jugador y fuera de la zona segura`, () => {
     for (const s of L.zombieSpawns) {
-      assert.ok(Math.hypot(s.x - PLAYER_START.x, s.z - PLAYER_START.z) > 55, `zombi (${s.x},${s.z}) demasiado cerca del inicio`);
+      assert.ok(Math.hypot(s.x - PLAYER_START.x, s.z - PLAYER_START.z) > 85, `zombi (${s.x},${s.z}) demasiado cerca del inicio`);
       assert.ok(!(s.x > SAFE_ZONE.x1 && s.x < SAFE_ZONE.x2 && s.z > SAFE_ZONE.z1), 'zombi dentro de la zona segura');
     }
   });
