@@ -11,7 +11,7 @@ export class HUD {
     this.el = {
       weaponName: $('weapon-name'), ammoCur: $('ammo-current'), ammoMax: $('ammo-max'), ammoBox: this.root.querySelector('.ammo'),
       ammoWarn: $('ammo-warning'), stage: $('mission-stage'), missionText: $('mission-text'), arrow: $('objective-arrow'),
-      dist: $('objective-dist'), heading: $('heading'), objective: this.root.querySelector('.objective'), threatCount: $('threat-count'), threat: $('threat'), left: $('zombies-left'), kills: $('kills'),
+      dist: $('objective-dist'), heading: $('heading'), level: $('level-label'), objective: this.root.querySelector('.objective'), threatCount: $('threat-count'), threat: $('threat'), left: $('zombies-left'), kills: $('kills'),
       toasts: $('toasts'), hit: $('hitmarker'), danger: $('vignette-danger'), hurt: $('vignette-hurt'), radar: $('radar'),
     };
     this.slots = [1, 2].map((n) => ({ box: this.root.querySelector(`.slot[data-slot="${n}"]`), name: $(`slot${n}-name`), ammo: $(`slot${n}-ammo`) }));
@@ -47,6 +47,10 @@ export class HUD {
   setMission(stage, text) {
     this._set('stage', this.el.stage, stage);
     this._set('mtext', this.el.missionText, text);
+  }
+
+  setLevel(id, name) {
+    this._set('level', this.el.level, `NIVEL ${id} · ${name}`);
   }
 
   setHeading(name) {

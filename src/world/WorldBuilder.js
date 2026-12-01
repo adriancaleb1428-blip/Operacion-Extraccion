@@ -1,8 +1,5 @@
 import * as THREE from 'three';
-import {
-  VEHICLES, BARRIERS, FIRE_BARRELS, HAZARD_ZONES, SAFE_ZONE, HELICOPTER, POLE, EXT_COMPOUND, EXT_GATE, extractionWalls,
-  generateBuildings, generateLamps, generateYardProps, buildColliders,
-} from './levelData.js';
+import { SAFE_ZONE, POLE, buildColliders } from './levelData.js';
 import { createFacadeTextures, createRoofTexture, createHazardTexture, createSignTexture } from './Textures.js';
 import { mergeStaticMeshes } from './StaticBatcher.js';
 import {
@@ -15,9 +12,10 @@ import {
  * Responsabilidad: SOLO geometría estática y decoración. La lógica de juego vive en otros módulos.
  */
 export class WorldBuilder {
-  constructor(scene, collision) {
+  constructor(scene, collision, level) {
     this.scene = scene;
     this.collision = collision;
+    this.level = level;
     this.root = new THREE.Group();
     this.root.name = 'world';
     scene.add(this.root);
@@ -35,7 +33,7 @@ export class WorldBuilder {
     this._fireBarrels();
     this._extractionCompound();
     this.disposables.push(...mergeStaticMeshes(this.root)); // rendimiento: menos draw calls
-    this.collision.addBoxes(buildColliders());
+    this.collision.addBoxes(buildColliders(this.level));
     return this;
   }
 
@@ -62,7 +60,7 @@ export class WorldBuilder {
     const roof = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 1 });
     this.disposables.push(roof);
 
-    for (const b of generateBuildings()) {
+    for (const b of this.level.buildings) {
       const w = b.x2 - b.x1, d = b.z2 - b.z1, h = b.h;
       const rv = Math.max(1, Math.round(h / 4));
       const mx = this._facadeMaterial(b.style, Math.max(1, Math.round(d / 4)), rv); // caras ±X
@@ -79,15 +77,15 @@ export class WorldBuilder {
   }
 
   _vehiclesAndProps() {
-    const yard = generateYardProps();
-    for (const v of [...VEHICLES, ...yard.vehicles]) this.root.add(createVehicle(v));
-    for (const b of BARRIERS) this.root.add(createBarrier(b));
+    const { yard, vehicles, barriers, lamps, helicopter } = this.level;
+    for (const v of [...vehicles, ...yard.vehicles]) this.root.add(createVehicle(v));
+    for (const b of barriers) this.root.add(createBarrier(b));
     for (const c of yard.containers) this.root.add(createContainer(c));
     for (const t of yard.trees) this.root.add(createTree(t));
     for (const r of yard.rubble) this.root.add(createRubble(r));
     for (const b of yard.benches) this.root.add(createBench(b));
-    for (const l of generateLamps()) this.root.add(createLamp(l));
-    this.root.add(createHelicopter(HELICOPTER));
+    for (const l of lamps) this.root.add(createLamp(l));
+    this.root.add(createHelicopter(helicopter));
   }
 
   /** Zona segura de inicio: vallas, puerta, letrero, tiendas y reflector. */
@@ -121,6 +119,7 @@ export class WorldBuilder {
     sign.rotation.y = Math.PI; // mira hacia el interior de la zona segura (+Z) ... se ve desde dentro y fuera
     const sign2 = sign.clone(); sign2.rotation.y = 0; sign2.position.z = s.z1 - 0.25;
     this.root.add(sign, sign2);
+    this.disposables.push(sign.geometry, sign.material);
 
     // Tiendas militares y suministros decorativos (sin munición: la munición está en el escenario)
     const canvas = mat(0x4a5238, { rough: 1 });
@@ -141,29 +140,31 @@ export class WorldBuilder {
     this.fireLights.push({ light, base: 420, flicker: 0.04 });
   }
 
-  /** Recinto de extracción: muros altos de concreto con UNA entrada estrecha en el lado oeste. */
+  /** Recinto de extracción: muros altos de concreto con UNA entrada estrecha (oeste o este según el nivel). */
   _extractionCompound() {
     const concrete = mat(0x6b6d6f, { rough: 1 });
     const trim = mat(0x2a2b2d, { rough: 0.9 });
-    for (const w of extractionWalls()) {
+    for (const w of this.level.walls) {
       const sx = w.maxX - w.minX, sz = w.maxZ - w.minZ, h = w.maxY;
       part(this.root, sx, h, sz, (w.minX + w.maxX) / 2, h / 2, (w.minZ + w.maxZ) / 2, concrete, { receive: true });
       part(this.root, sx + 0.1, 0.3, sz + 0.1, (w.minX + w.maxX) / 2, h + 0.15, (w.minZ + w.maxZ) / 2, trim);
     }
     // Pilares de la entrada y un letrero pequeño y desgastado (solo se lee de cerca)
-    const g = EXT_GATE, c = EXT_COMPOUND;
-    for (const z of [g.z1 - 0.4, g.z2 + 0.4]) part(this.root, 1.2, 6, 1.2, c.x1, 3, z, trim);
+    const g = this.level.extGate, c = this.level.extCompound;
+    const east = c.gateSide === 'east';
+    const gx = east ? c.x2 : c.x1;
+    for (const z of [g.z1 - 0.4, g.z2 + 0.4]) part(this.root, 1.2, 6, 1.2, gx, 3, z, trim);
     const tex = createSignTexture('RESCATE', { bg: '#1a1410', fg: '#d8c8a0', border: '#8a6a2a', size: 70, w: 256, h: 96 });
     this.disposables.push(tex);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.1), new THREE.MeshBasicMaterial({ map: tex }));
-    sign.position.set(c.x1 - 0.7, 5.4, (g.z1 + g.z2) / 2);
-    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(gx + (east ? 0.7 : -0.7), 5.4, (g.z1 + g.z2) / 2);
+    sign.rotation.y = east ? Math.PI / 2 : -Math.PI / 2;
     this.root.add(sign);
     this.disposables.push(sign.geometry, sign.material);
   }
 
   _hazardZones() {
-    for (const z of HAZARD_ZONES) {
+    for (const z of this.level.hazards) {
       const tex = createHazardTexture(z.label);
       this.disposables.push(tex);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(z.w, z.d), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -184,7 +185,7 @@ export class WorldBuilder {
   _fireBarrels() {
     // Solo algunos barriles llevan PointLight (límite de luces para rendimiento)
     const lit = new Set([0, 1]);
-    FIRE_BARRELS.forEach((f, i) => {
+    this.level.fireBarrels.forEach((f, i) => {
       const barrel = createFireBarrel(f);
       this.root.add(barrel);
       this.flames.push(barrel.getObjectByName('flame'));

@@ -24,9 +24,12 @@ Capturas / clips sugeridos para demostrar cada requerimiento funcional. Usa `npm
 | 16 | **Etapa FINAL**: haz verde de la extracción, misión "FINAL", distancia | Acercarse al recinto de extracción (noreste) | RF08 |
 | 17 | **¡MISIÓN COMPLETADA!** — "Has llegado a la zona de extracción." | Entrar al círculo verde | RF08 |
 | 18 | **Consola del navegador** (F12) con el reporte `[Recursos 3D]` | F12 → Console | RF04 / Recursos |
-| 19 | **Terminal** con `npm test` (25 pruebas OK) y `npm run build` | Terminal | Pruebas |
+| 19 | **Terminal** con `npm test` (41 pruebas OK) y `npm run build` | Terminal | Pruebas |
 | 20 | **Explorador de archivos / README**: estructura modular `src/` y carpeta `public/assets/models` | Editor | Arquitectura |
-| 21 | **Instalación limpia**: `npm install` + `npm run dev` | Terminal | Pruebas (#15) |
+| 21 | **Menú con selector de nivel** (Nivel 1 · 2 · 3) y pantalla **SIGUIENTE NIVEL** tras la victoria | Menú / completar un nivel | Niveles |
+| 22 | **Niveles 2 y 3**: ambiente distinto (amanecer ámbar / noche roja) y extracción en otra posición | Elegir Nivel 2 y 3 | Niveles |
+| 23 | **Zombis cazando desde el inicio** (radar con puntos rojos acercándose) y agolpados en la puerta de la zona segura sin entrar | Esperar 30–60 s en la zona segura | RF05 |
+| 24 | **Instalación limpia**: `npm install` + `npm run dev` | Terminal | Pruebas (#15) |
 
 ## B. Guion del video (máx. 3:00)
 

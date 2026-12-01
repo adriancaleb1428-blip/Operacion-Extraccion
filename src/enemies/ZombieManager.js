@@ -19,6 +19,29 @@ export class ZombieManager {
     this._alive = [];
     this._hitboxes = [];
     this.onStateChange = null; // (zombie, state)
+    this.onRespawn = null;     // (zombie)
+    this.respawnPoints = [];
+    this.respawnDelay = 0;     // 0 = sin reaparición
+    this.speedMul = 1;
+    this._queue = [];          // zombis muertos esperando reaparecer: { z, t }
+    this.hunting = false;
+    this.alertWindow = [0, 0]; // [min, max] s: cuándo se da cuenta cada zombi al empezar la partida
+    this.clock = 0;
+  }
+
+  /**
+   * Prepara el nivel: campo de flujo con sus colisionadores, zona segura vedada, reaparición y dificultad.
+   * @param {{safeZone:object, respawnPoints:object[], spec:{respawnDelay:number, speedMul:number}}} level
+   */
+  configure(level) {
+    this.flow = new FlowField(this.collision);
+    this.ai = new ZombieAI(this.collision, this.flow);
+    this.ai.noEntry = level.safeZone;
+    this.respawnPoints = level.respawnPoints;
+    this.respawnDelay = level.spec.respawnDelay;
+    this.speedMul = level.spec.speedMul;
+    this.alertWindow = level.spec.alertWindow ?? [0, 0];
+    this._queue.length = 0;
   }
 
   /** Carga los GLB necesarios (uno por modelo distinto) y crea los zombis. */
@@ -41,9 +64,11 @@ export class ZombieManager {
         model: models[key],
         detect: s.detect,
         modelRotationY: ((CONFIG.ZOMBIE_MODELS[key].rotationY ?? 0) * Math.PI) / 180,
+        speedMul: this.speedMul,
       });
       z.onStateChange = (zomb, st) => {
         this._rebuildCaches();
+        if (st === ZombieState.DEAD && this.respawnDelay > 0) this._queue.push({ z: zomb, t: this.respawnDelay + Math.random() * CONFIG.RESPAWN.jitter });
         this.onStateChange?.(zomb, st);
       };
       this.scene.add(z.group);
@@ -71,12 +96,61 @@ export class ZombieManager {
     if (this._alive.some((z) => z.state === ZombieState.ACTIVE)) this.flow.update(player, dt);
     for (const z of this._alive) this.ai.update(z, player, dt);
     this._separate();
+    this._updateRespawn(dt, player);
+    this._updateAlerts(dt);
     for (const z of this.zombies) z.update(dt, time);
   }
 
-  /** MODO CAZA (al salir de la zona segura): los zombis detectan al jugador desde mucho más lejos. */
+  /** MODO CAZA: todos detectan al jugador desde cualquier punto (y los que ya están en pie pasan a ACTIVO sin avisar). */
   setHunt(on) {
-    for (const z of this.zombies) z.setHunt(on ? CONFIG.HUNT : null);
+    this.hunting = on;
+    this.clock = 0;
+    const [lo, hi] = this.alertWindow;
+    for (const z of this.zombies) {
+      if (on && hi > 0) { z.alertAt = lo + Math.random() * (hi - lo); continue; }   // lo cazarán cuando les toque
+      z.alertAt = 0;
+      z.setHunt(on ? CONFIG.HUNT : null);
+      if (on) z.forceActive();
+    }
+  }
+
+  /** Al empezar la partida cada zombi tiene su momento de "darse cuenta": entonces pasa a cazar al jugador desde cualquier punto. */
+  _updateAlerts(dt) {
+    this.clock += dt;
+    if (!this.hunting) return;
+    for (const z of this._alive) {
+      if (z.alertAt > 0 && this.clock >= z.alertAt) { z.alertAt = 0; z.setHunt(CONFIG.HUNT); z.forceActive(); }
+    }
+  }
+
+  /** Reaparición: los zombis eliminados vuelven (ya cazando) lejos del jugador, para mantener la población del nivel. */
+  _updateRespawn(dt, player) {
+    for (let i = this._queue.length - 1; i >= 0; i--) {
+      const q = this._queue[i];
+      q.t -= dt;
+      if (q.t > 0) continue;
+      const p = this._pickRespawnPoint(player);
+      if (!p) { q.t = 1; continue; }            // reintenta en 1 s
+      this._queue.splice(i, 1);
+      q.z.respawnAt(p.x, p.z, this.hunting ? CONFIG.HUNT : null);
+      this._rebuildCaches();
+      this.onRespawn?.(q.z);
+    }
+  }
+
+  _pickRespawnPoint(player) {
+    const { minDistance, maxDistance } = CONFIG.RESPAWN;
+    const pts = this.respawnPoints;
+    if (!pts.length) return null;
+    let fallback = null;
+    for (let tries = 0; tries < 40; tries++) {
+      const p = pts[Math.floor(Math.random() * pts.length)];
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d < minDistance) continue;
+      if (d <= maxDistance) return p;
+      fallback ??= p;
+    }
+    return fallback;
   }
 
   /** Evita que los zombis activos se amontonen en el mismo punto. */
@@ -118,9 +192,12 @@ export class ZombieManager {
     return { count, nearest };
   }
 
-  resetAll() {
+  /** Reinicia todos los zombis a su posición inicial. `hunt` = true: empiezan ya cazando (partida); false: inactivos (menú). */
+  resetAll(hunt = false) {
+    this._queue.length = 0;
     for (const z of this.zombies) z.reset();
     this._rebuildCaches();
+    this.setHunt(hunt);
   }
 
   dispose() {
@@ -129,6 +206,7 @@ export class ZombieManager {
       z.dispose();
     }
     this.zombies.length = 0;
+    this._queue.length = 0;
     this._rebuildCaches();
   }
 }

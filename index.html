@@ -32,6 +32,7 @@
           </h1>
           <nav class="menu-buttons">
             <button id="btn-play" class="btn btn-primary">JUGAR</button>
+            <div id="level-select" class="level-select" aria-label="Elegir nivel"></div>
             <button id="btn-instructions" class="btn">INSTRUCCIONES</button>
             <button id="btn-credits" class="btn">CRÉDITOS</button>
           </nav>
@@ -40,7 +41,7 @@
 
         <div id="panel-instructions" class="panel hidden" role="dialog" aria-label="Instrucciones">
           <h2>INSTRUCCIONES</h2>
-          <p class="lead">Eres uno de los últimos sobrevivientes. Cruza la ciudad abandonada, administra tu munición y encuentra la <strong class="ok">zona de extracción</strong>: está escondida al noreste, dentro de un recinto amurallado con una sola entrada. Usa el rumbo y la señal de radio.</p>
+          <p class="lead">Eres uno de los últimos sobrevivientes. Cruza la ciudad abandonada, administra tu munición y encuentra la <strong class="ok">zona de extracción</strong>: está escondida dentro de un recinto amurallado con una sola entrada. Usa el rumbo y la señal de radio. Hay <strong>3 niveles</strong>.</p>
           <div class="keys">
             <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Moverse</span></div>
             <div><kbd>Mouse</kbd><span>Apuntar / mirar</span></div>
@@ -53,7 +54,7 @@
           <ul class="tips">
             <li>Cada zombi aguanta <strong>2 impactos</strong>. Si te toca, pierdes.</li>
             <li>No hay recarga: recoge las <strong>cajas de munición</strong> (naranja = fusil, celeste = pistola).</li>
-            <li>Los zombis dormitan en la ciudad, pero al salir de la zona segura <strong>olfatean tu salida y vienen hacia ti</strong> desde lejos. Corres más rápido que ellos: úsalo.</li>
+            <li>Los zombis te <strong>detectan desde que empieza la partida</strong> y vienen hacia ti desde cualquier punto, pero <strong>no pueden entrar en la zona segura</strong>. Si matas a uno, <strong>reaparece</strong> lejos tras unos segundos. Corres más rápido que ellos: úsalo.</li>
           </ul>
           <button class="btn btn-small" data-close>VOLVER</button>
         </div>
@@ -76,7 +77,7 @@
         <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
 
         <div id="mission" class="hud-card">
-          <div class="hud-label">MISIÓN · <span id="mission-stage">INICIO</span> · RUMBO <span id="heading" class="heading">N</span></div>
+          <div class="hud-label"><span id="level-label">NIVEL 1</span> · <span id="mission-stage">INICIO</span> · RUMBO <span id="heading" class="heading">N</span></div>
           <div id="mission-text">Sal de la zona segura</div>
           <div class="objective"><span id="objective-arrow" style="display:none">➤</span><span id="objective-dist">—</span></div>
         </div>
@@ -127,11 +128,12 @@
       <!-- VICTORIA -->
       <section id="victory" class="screen screen-green hidden">
         <div class="screen-box">
-          <h2 class="big-green">¡MISIÓN COMPLETADA!</h2>
-          <p class="lead">Has llegado a la zona de extracción.</p>
+          <h2 id="victory-title" class="big-green">¡MISIÓN COMPLETADA!</h2>
+          <p id="victory-lead" class="lead">Has llegado a la zona de extracción.</p>
           <p id="victory-stats" class="small"></p>
           <div class="menu-buttons">
-            <button id="btn-victory-restart" class="btn btn-primary">JUGAR DE NUEVO</button>
+            <button id="btn-victory-next" class="btn btn-primary hidden">SIGUIENTE NIVEL</button>
+            <button id="btn-victory-restart" class="btn">REPETIR NIVEL</button>
             <button id="btn-victory-menu" class="btn">MENÚ PRINCIPAL</button>
           </div>
         </div>

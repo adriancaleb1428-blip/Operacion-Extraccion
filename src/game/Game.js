@@ -11,7 +11,7 @@ import { Environment } from '../world/Environment.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { Collectibles } from '../world/Collectibles.js';
 import { ExtractionZone } from '../world/ExtractionZone.js';
-import { WORLD, ZOMBIE_SPAWNS, SAFE_ZONE, PLAYER_START } from '../world/levelData.js';
+import { WORLD, SAFE_ZONE, getLevel, LEVEL_COUNT } from '../world/levelData.js';
 import { Player } from '../player/Player.js';
 import { WeaponManager } from '../weapons/WeaponManager.js';
 import { AmmoSystem } from '../weapons/AmmoSystem.js';
@@ -23,14 +23,16 @@ import { HUD } from '../ui/HUD.js';
 import { GameOverScreen } from '../ui/GameOverScreen.js';
 import { VictoryScreen } from '../ui/VictoryScreen.js';
 
-const STAGE_TEXT = {
-  [MissionStage.START]: 'Sal de la zona segura. La radio capta una señal de rescate al NORESTE: la zona de extracción está escondida.',
-  [MissionStage.DEVELOPMENT]: 'Los zombis te han olido. Cruza la ciudad, junta munición y encuentra la entrada a la zona de extracción.',
-  [MissionStage.FINAL]: '¡Señal fuerte! La estación de rescate está cerca: busca la entrada en su muro.',
-};
-
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 const compassName = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+/** Texto de la misión según la etapa y el nivel (el rumbo sale de la posición real de la extracción). */
+function stageText(stage, level) {
+  const dir = compassName((Math.atan2(level.extraction.x - level.playerStart.x, -(level.extraction.z - level.playerStart.z)) * 180) / Math.PI);
+  if (stage === MissionStage.START) return `Los zombis ya te han detectado y vienen hacia ti, pero no pueden entrar en la zona segura. La señal de rescate llega del ${dir}: sal cuando estés listo.`;
+  if (stage === MissionStage.DEVELOPMENT) return 'Cruza la ciudad, junta munición y encuentra la entrada a la zona de extracción. Los zombis reaparecen: no te detengas.';
+  return '¡Señal fuerte! La estación de rescate está cerca: busca la entrada en su muro.';
+}
 
 /**
  * Orquestador del juego: crea los sistemas, conecta eventos y ejecuta el bucle principal.
@@ -56,31 +58,32 @@ export class Game {
     this.runTime = 0;
     this._lastFullMsg = -10;
     this._lastAlert = -10;
+    this._lastGrowl = -10;
     this._objVec = new THREE.Vector3();
+    this.levelIndex = 0;
+    this.level = null;
+    this.loadingLevel = false;
   }
 
   async init() {
     this.menu = new Menu({
-      onPlay: () => this.startGame(),
+      onPlay: () => this.startGame(0),
+      onSelectLevel: (i) => this.startGame(i),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.toMenu(),
+      levelNames: Array.from({ length: LEVEL_COUNT }, (_, i) => getLevel(i).name),
     });
     this.menu.showLoading('Construyendo la ciudad…');
 
     this.view = new SceneManager(this.root);
-    const { scene, camera } = this.view;
+    const { camera } = this.view;
     this.collision = new CollisionSystem(WORLD);
-    this.environment = new Environment(scene);
-    this.world = new WorldBuilder(scene, this.collision).build();
-    this.extraction = new ExtractionZone(scene);
-    this.particles = new ParticleSystem(scene);
-    this.collectibles = new Collectibles(scene, this.particles);
-
-    this.menu.showLoading('Cargando modelos 3D (GLB)…');
+    this.particles = new ParticleSystem(this.view.scene);
     this.assets = new AssetLoader();
-    this.zombies = new ZombieManager({ scene, collision: this.collision, assets: this.assets });
+    this.zombies = new ZombieManager({ scene: this.view.scene, collision: this.collision, assets: this.assets });
     this.zombies.onStateChange = (z, st) => this._onZombieState(z, st);
-    await this.zombies.spawnAll(ZOMBIE_SPAWNS);
+    this.menu.showLoading('Cargando modelos 3D (GLB)…');
+    await this._buildLevel(0);
     this.weapons = new WeaponManager(this.view.weaponScene);
     await this.weapons.load(this.assets);
 
@@ -88,9 +91,10 @@ export class Game {
     this.shooting = new ShootingSystem({ ammo: this.ammo, collision: this.collision, zombies: this.zombies });
     this.audio = new AudioManager();
     this.player = new Player(camera, this.view.renderer.domElement, this.collision);
+    this.player.setStart(this.level.playerStart);
     this.hud = new HUD();
     this.gameOverScreen = new GameOverScreen({ onRestart: () => this.restart(), onMenu: () => this.toMenu() });
-    this.victoryScreen = new VictoryScreen({ onRestart: () => this.restart(), onMenu: () => this.toMenu() });
+    this.victoryScreen = new VictoryScreen({ onRestart: () => this.restart(), onNext: () => this.nextLevel(), onMenu: () => this.toMenu() });
 
     // --- entrada ---
     this.input = new InputManager(window);
@@ -145,20 +149,57 @@ export class Game {
     if (next === GameState.GAME_OVER) { this.hud.hide(); this.gameOverScreen.show(); }
     if (next === GameState.VICTORY) {
       this.hud.hide();
-      this.victoryScreen.show({ seconds: this.runTime, kills: this.kills, shots: this.shots });
+      this.victoryScreen.show({
+        seconds: this.runTime, kills: this.kills, shots: this.shots,
+        level: this.levelIndex + 1, total: LEVEL_COUNT, levelName: this.level.name, hasNext: this.levelIndex < LEVEL_COUNT - 1,
+      });
     }
   }
 
-  /** JUGAR (desde el menú): inicia la partida y captura el mouse (dentro del gesto de clic). */
-  startGame() {
+  /** Construye (o reconstruye) el mundo de un nivel: ciudad, extracción, cajas y zombis. */
+  async _buildLevel(index) {
+    const { scene } = this.view;
+    this.loadingLevel = true;
+    this.levelIndex = index;
+    const level = (this.level = getLevel(index));
+    this.zombies.dispose();
+    this.world?.dispose(); this.environment?.dispose(); this.extraction?.dispose(); this.collectibles?.dispose();
+    this.collision.clear();
+    this.environment = new Environment(scene, level);
+    this.world = new WorldBuilder(scene, this.collision, level).build();
+    this.extraction = new ExtractionZone(scene, level);
+    this.collectibles = new Collectibles(scene, this.particles, level);
+    this.zombies.configure(level);          // después de registrar los colisionadores
+    await this.zombies.spawnAll(level.zombieSpawns);
+    this.player?.setStart(level.playerStart);
+    this.loadingLevel = false;
+  }
+
+  /** JUGAR / elegir nivel (desde el menú): carga el nivel si hace falta, inicia la partida y captura el mouse. */
+  async startGame(index = 0) {
     this.audio.unlock();
+    if (index === this.levelIndex) {
+      if (this.requiresLock) this.player.cameraController.lock(); // dentro del gesto de clic
+    } else {
+      this.menu.showLoading(`Construyendo nivel ${index + 1}: ${getLevel(index).name}…`);
+      await new Promise((r) => setTimeout(r, 30));   // deja pintar la pantalla de carga
+      await this._buildLevel(index);
+      this.menu.hideLoading();
+      if (this.requiresLock) this.player.cameraController.lock();
+    }
     this._resetRun();
     this.state.set(GameState.PLAYING);
-    if (this.requiresLock) this.player.cameraController.lock();
     this._announceStage(true);
   }
 
-  /** Reinicia la partida (desde GAME OVER / victoria). */
+  /** Pasa al siguiente nivel (desde la pantalla de victoria). */
+  nextLevel() {
+    if (this.levelIndex >= LEVEL_COUNT - 1) { this.toMenu(); return; }
+    this.state.set(GameState.MENU);
+    this.startGame(this.levelIndex + 1);
+  }
+
+  /** Reinicia el nivel actual (desde GAME OVER / victoria). */
   restart() {
     this.audio.unlock();
     this._resetRun();
@@ -176,28 +217,31 @@ export class Game {
   toMenu() {
     this.player.cameraController.unlock();
     this._resetRun();
+    this.zombies.resetAll(false);               // en el menú los zombis están quietos
     this.state.set(GameState.MENU);
   }
 
   _resetRun() {
     this.player.reset();
     this.ammo.reset();
-    this.zombies.resetAll();
+    this.zombies.resetAll(true);                // MODO CAZA desde el primer segundo
     this.collectibles.reset();
     this.particles.clear();
     this.weapons.select(1, true);
     this.hud.reset();
     this.stage = MissionStage.START;
     this.kills = 0; this.shots = 0; this.runTime = 0;
+    this.hud.setLevel(this.level.id, this.level.name);
     this.hud.setWeapon(this.weapons.current, this.ammo);
     this.hud.setCounts(this.zombies.aliveCount, 0);
-    this.hud.setMission(this.stage, STAGE_TEXT[this.stage]);
+    this.hud.setMission(this.stage, stageText(this.stage, this.level));
   }
 
   _announceStage(first = false) {
     if (first) {
-      this.hud.toast('Misión: llega a la zona de extracción (haz verde al norte)', 'mission', 5200);
-      this.hud.toast('WASD mover · Mouse apuntar · Clic disparar · 1/2 cambiar arma', 'info', 7000);
+      this.hud.toast(`NIVEL ${this.level.id}: ${this.level.name}`, 'mission', 4200);
+      this.hud.toast('¡Los zombis te han detectado! No pueden entrar en la zona segura', 'warn', 5200);
+      this.hud.toast('WASD mover · Mouse apuntar · Clic disparar · 1/2 o rueda: cambiar arma', 'info', 7000);
       this.hud.toast('No hay recarga: recoge cajas de munición', 'pickup', 7000);
     }
   }
@@ -205,14 +249,9 @@ export class Game {
   _setStage(stage) {
     if (stage === this.stage) return;
     this.stage = stage;
-    this.hud.setMission(stage, STAGE_TEXT[stage]);
-    if (stage === MissionStage.DEVELOPMENT) {
-      // MODO CAZA: al salir de la zona segura todos los zombis detectan al jugador desde mucho más lejos
-      this.zombies.setHunt(true);
-      this.hud.toast('¡Los zombis han olido tu salida! Vienen hacia ti', 'warn', 4000);
-    } else {
-      this.hud.toast('¡Señal de rescate fuerte! Busca la entrada', 'mission', 3500);
-    }
+    this.hud.setMission(stage, stageText(stage, this.level));
+    if (stage === MissionStage.DEVELOPMENT) this.hud.toast('Has salido de la zona segura: ¡corre!', 'warn', 3500);
+    else this.hud.toast('¡Señal de rescate fuerte! Busca la entrada', 'mission', 3500);
   }
 
   // ------------------------------------------------------------------ acciones del jugador
@@ -268,7 +307,7 @@ export class Game {
 
   _onZombieState(zombie, st) {
     if (st === ZombieState.ACTIVE) {
-      this.audio.growl();
+      if (this.time - this._lastGrowl > 0.5) { this._lastGrowl = this.time; this.audio.growl(); }
       if (this.time - this._lastAlert > 4) {
         this._lastAlert = this.time;
         this.hud?.toast('¡Un zombi te ha detectado!', 'warn', 1600);
@@ -318,6 +357,7 @@ export class Game {
   };
 
   update(dt) {
+    if (this.loadingLevel) return;
     const s = this.state.current;
     const camPos = this.view.camera.position;
     this.environment.update(camPos);

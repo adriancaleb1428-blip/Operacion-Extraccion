@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { EXTRACTION } from './levelData.js';
 import { createSignTexture } from './Textures.js';
 import { mat, part } from './Props.js';
 
@@ -8,8 +7,9 @@ import { mat, part } from './Props.js';
  * letrero y luz verde. `contains()` decide si el jugador completó la misión.
  */
 export class ExtractionZone {
-  constructor(scene) {
+  constructor(scene, level) {
     this.scene = scene;
+    const EXTRACTION = level.extraction;
     this.center = new THREE.Vector3(EXTRACTION.x, 0, EXTRACTION.z);
     this.radius = EXTRACTION.radius;
     this.group = new THREE.Group();

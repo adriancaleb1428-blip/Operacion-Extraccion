@@ -4,9 +4,10 @@
  * Aquí se ajusta casi todo el balance sin tocar la lógica:
  *   - Munición inicial / máxima por arma  -> WEAPONS[i].ammo
  *   - Munición que da cada caja           -> COLLECTIBLES.ammoBox
- *   - Distancia de detección y velocidad  -> ZOMBIE_TYPES (y `detect` por zombi en levelData.js)
+ *   - Velocidad / detección de zombis     -> ZOMBIE_TYPES; modo caza -> HUNT; reaparición -> RESPAWN
+ *   - Zombis, ventana de alerta y cajas por nivel -> LEVEL_SPECS en levelData.js
  *   - Rutas de los modelos GLB            -> WEAPONS[i].model.path / ZOMBIE_MODELS
- * Las posiciones de zombis, cajas y obstáculos están en src/world/levelData.js.
+ * Los 3 niveles (mapa, clima, dificultad) y las posiciones generadas están en src/world/levelData.js.
  */
 
 const BASE = import.meta.env?.BASE_URL ?? './';
@@ -78,9 +79,14 @@ export const CONFIG = {
     ammoBox: { rifle: 8, pistol: 6 },
   },
 
-  // MODO CAZA: al salir de la zona segura, TODOS los zombis amplían su rango de detección a `range` metros
-  // (y no lo pierden hasta que el jugador se aleja `range * loseFactor`). Así vienen hacia ti desde lejos.
-  HUNT: { range: 75, loseFactor: 1.8 },
+  // MODO CAZA (desde que empieza la partida): TODOS los zombis detectan al jugador en cualquier punto del mapa
+  // (`range` ≥ diagonal del mapa) y no lo pierden nunca. Dentro de la zona segura no pueden entrar.
+  // Para volver a la detección por distancia de cada tipo, pon `range: 0`.
+  HUNT: { range: 600, loseFactor: 100 },
+
+  // Reaparición: un zombi eliminado vuelve tras `delay` s (el nivel puede cambiarlo) en un punto de calle a una
+  // distancia del jugador entre `minDistance` y `maxDistance` (si no hay, cualquiera ≥ minDistance).
+  RESPAWN: { minDistance: 80, maxDistance: 190, jitter: 4 },
 
   // Tipos de zombi. `detect` = distancia de detección (m); `loseFactor` = factor de histéresis
   // (se vuelve INACTIVO si el jugador se aleja más de detect * loseFactor).

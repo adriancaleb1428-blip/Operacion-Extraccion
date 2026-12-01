@@ -20,7 +20,7 @@ export class Zombie {
    * @param {{scene:THREE.Object3D, animations:THREE.AnimationClip[]}} opts.model  GLB ya cargado
    * @param {number} [opts.detect]  rango de detección propio (sobrescribe el del tipo)
    */
-  constructor({ id, spawn, typeName, model, detect, modelRotationY = 0 }) {
+  constructor({ id, spawn, typeName, model, detect, modelRotationY = 0, speedMul = 1 }) {
     const type = CONFIG.ZOMBIE_TYPES[typeName];
     this.id = id;
     this.typeName = typeName;
@@ -29,7 +29,7 @@ export class Zombie {
     // --- datos de juego ---
     this.maxHealth = CONFIG.combat.zombieHealth; // RF07: 2 puntos de resistencia
     this.health = this.maxHealth;
-    this.speed = type.speed;
+    this.speed = type.speed * speedMul;
     this.detectionRange = detect ?? type.detect;
     this.loseFactor = type.loseFactor;
     this.baseDetect = this.detectionRange;   // valores propios (el modo caza los amplía temporalmente)
@@ -41,6 +41,7 @@ export class Zombie {
     this.steerTimer = 0;
     this.steerSign = 1;
     this.onStateChange = null; // callback (zombie, newState)
+    this.alertAt = 0;          // s tras empezar la partida en que empieza a cazar (0 = ya)
 
     // --- representación 3D ---
     this.group = new THREE.Group();
@@ -129,6 +130,22 @@ export class Zombie {
     this.loseFactor = hunt ? hunt.loseFactor : this.baseLoseFactor;
   }
 
+  /** Pasa a ACTIVO sin avisar (aparición ya en modo caza: evita 30 gruñidos y avisos a la vez). */
+  forceActive() {
+    if (this.state === ZombieState.DEAD) return;
+    this.state = ZombieState.ACTIVE;
+    this.actions.walk?.reset().play();
+    this.actions.idle?.fadeOut(0.2);
+  }
+
+  /** Reaparece en otro punto (tras morir) con la vida completa. `hunt` = configuración de modo caza o null. */
+  respawnAt(x, z, hunt = null) {
+    this.spawn = { x, z };
+    this.reset();
+    this.group.rotation.y = Math.random() * Math.PI * 2;
+    if (hunt) { this.setHunt(hunt); this.forceActive(); }
+  }
+
   activate() {
     if (this.state !== ZombieState.IDLE) return;
     this.state = ZombieState.ACTIVE;
@@ -171,6 +188,7 @@ export class Zombie {
   reset() {
     this.health = this.maxHealth;
     this.state = ZombieState.IDLE;
+    this.alertAt = 0;
     this.setHunt(null);
     this.position.set(this.spawn.x, 0, this.spawn.z);
     this.hitbox.layers.set(0);
@@ -227,6 +245,7 @@ export class Zombie {
 
   dispose() {
     for (const { m } of this.materials) m.dispose();
+    this.visual.traverse((o) => o.skeleton?.dispose()); // cada clon tiene su textura de huesos en la GPU
     this.hitbox.geometry.dispose();
     this.hitbox.material.dispose();
     this.mixer?.stopAllAction();

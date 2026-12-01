@@ -9,16 +9,17 @@ import { mat, part } from './Props.js';
  * con siluetas de ciudad a lo lejos. (Pocas luces: 1 hemisférica + 1 direccional con sombras.)
  */
 export class Environment {
-  constructor(scene) {
+  constructor(scene, level) {
     this.scene = scene;
+    const th = level.theme;
     this.disposables = [];
     this.root = new THREE.Group();
     scene.add(this.root);
 
-    scene.fog = new THREE.FogExp2(0x2d2f38, 0.0125);
+    scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
 
     // --- cielo (esfera con degradado, centrada en la cámara) ---
-    const skyTex = createSkyTexture();
+    const skyTex = createSkyTexture(th.sky);
     this.sky = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.render.far * 0.9, 24, 16),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }),
@@ -28,15 +29,15 @@ export class Environment {
     this.disposables.push(skyTex, this.sky.geometry, this.sky.material);
 
     // luna
-    const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12), new THREE.MeshBasicMaterial({ color: th.moon, fog: false }));
     moon.position.set(-160, 190, -240);
     this.sky.add(moon);
     this.disposables.push(moon.geometry, moon.material);
 
     // --- luces ---
-    const hemi = new THREE.HemisphereLight(0x8d9bc0, 0x2b2a2e, 1.55);
+    const hemi = new THREE.HemisphereLight(th.hemiSky, th.hemiGround, th.hemiIntensity);
     this.root.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xb7c4ff, 1.35);
+    this.sun = new THREE.DirectionalLight(th.sun, th.sunIntensity);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(CONFIG.render.shadowMapSize, CONFIG.render.shadowMapSize);
     const r = CONFIG.render.shadowRadius;
@@ -47,7 +48,7 @@ export class Environment {
     this.root.add(this.sun, this.sun.target);
 
     // --- suelo ---
-    const groundTex = createGroundTexture();
+    const groundTex = createGroundTexture(level);
     const w = WORLD.maxX - WORLD.minX, d = WORLD.maxZ - WORLD.minZ;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92, metalness: 0.02 }));
     ground.rotation.x = -Math.PI / 2;
@@ -60,11 +61,11 @@ export class Environment {
     this.root.add(outer);
     this.disposables.push(groundTex, ground.geometry, ground.material, outer.geometry, outer.material);
 
-    this._buildPerimeter();
+    this._buildPerimeter(level.spec.seed);
   }
 
   /** Muros altos en el borde del mapa + siluetas de edificios lejanos (decorativas). */
-  _buildPerimeter() {
+  _buildPerimeter(seed = 0) {
     const wall = mat(0x3a3b3e, { rough: 1 });
     const t = 1.2, h = 7, ext = 6;
     const cx = (WORLD.minX + WORLD.maxX) / 2, cz = (WORLD.minZ + WORLD.maxZ) / 2;
@@ -75,7 +76,7 @@ export class Environment {
     part(this.root, t, h, D, WORLD.maxX + t / 2, h / 2, cz, wall, { receive: true });
 
     // Siluetas lejanas con ventanas encendidas (un material por estilo)
-    const rng = mulberry32(4242);
+    const rng = mulberry32(4242 + seed);
     const styles = [0, 1, 2].map((s) => {
       const tex = createFacadeTextures(s);
       this.disposables.push(tex.map, tex.emissiveMap);

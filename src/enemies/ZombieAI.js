@@ -21,6 +21,7 @@ export class ZombieAI {
   constructor(collision, flow = null) {
     this.collision = collision;
     this.flow = flow;
+    this.noEntry = null;       // zona segura {x1,x2,z1,z2}: los zombis no pueden entrar
     this._dir = { x: 0, z: 0 };
   }
 
@@ -61,6 +62,10 @@ export class ZombieAI {
     zombie.position.x += dx * step;
     zombie.position.z += dz * step;
     this.collision.resolveCircle(zombie.position, zombie.radius);
+    const s = this.noEntry;
+    if (s && zombie.position.x > s.x1 + 0.3 && zombie.position.x < s.x2 - 0.3 && zombie.position.z > s.z1 - zombie.radius) {
+      zombie.position.z = s.z1 - zombie.radius; // la zona segura es un santuario: se quedan en la puerta
+    }
 
     // Detección de atasco: avanzó mucho menos de lo esperado
     const moved = Math.hypot(zombie.position.x - px, zombie.position.z - pz);

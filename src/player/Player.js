@@ -20,10 +20,16 @@ export class Player {
     this.reset();
   }
 
+  /** Cambia el punto de aparición (cada nivel puede tener el suyo). */
+  setStart(start) {
+    this.start = start;
+  }
+
   reset() {
-    this.position.set(PLAYER_START.x, 0, PLAYER_START.z);
+    const s = this.start ?? PLAYER_START;
+    this.position.set(s.x, 0, s.z);
     this.movement.reset();
-    this.cameraController.setOrientation(PLAYER_START.yaw, 0);
+    this.cameraController.setOrientation(s.yaw, 0);
     this.speed = 0;
     this._syncCamera(0);
   }

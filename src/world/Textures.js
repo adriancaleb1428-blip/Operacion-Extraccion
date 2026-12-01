@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AVENUES, CROSS_STREETS, BLOCK_X, BLOCK_Z, WORLD, SAFE_ZONE, EXT_COMPOUND, mulberry32 } from './levelData.js';
+import { AVENUES, CROSS_STREETS, BLOCK_X, BLOCK_Z, WORLD, SAFE_ZONE, mulberry32 } from './levelData.js';
 
 /** Texturas generadas con canvas (no se requieren archivos de imagen). */
 
@@ -28,7 +28,8 @@ function speckle(g, w, h, rng, count, alpha, light = 255) {
 }
 
 /** Textura del suelo de toda la ciudad: asfalto, aceras, líneas, pasos de cebra, manchas y grietas. */
-export function createGroundTexture() {
+export function createGroundTexture(level) {
+  const EXT_COMPOUND = level.extCompound;
   const SIZE = 3072;
   const c = makeCanvas(SIZE, SIZE);
   const g = c.getContext('2d');
@@ -36,7 +37,7 @@ export function createGroundTexture() {
   const sz = SIZE / (WORLD.maxZ - WORLD.minZ);
   const X = (x) => (x - WORLD.minX) * sx;
   const Z = (z) => (z - WORLD.minZ) * sz;
-  const rng = mulberry32(99);
+  const rng = mulberry32(99 + level.spec.seed);
 
   // asfalto
   g.fillStyle = '#2a2c30';
@@ -167,15 +168,10 @@ export function createHazardTexture(label) {
 }
 
 /** Degradado de cielo crepuscular (para una esfera con BackSide). */
-export function createSkyTexture() {
+export function createSkyTexture(stops) {
   const c = makeCanvas(16, 256), g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#06080f');
-  grad.addColorStop(0.35, '#121a2c');
-  grad.addColorStop(0.62, '#3a3a4a');
-  grad.addColorStop(0.78, '#7a5240');
-  grad.addColorStop(0.9, '#c07a4a');
-  grad.addColorStop(1, '#6a4a3a');
+  for (const [pos, color] of stops) grad.addColorStop(pos, color);
   g.fillStyle = grad; g.fillRect(0, 0, 16, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

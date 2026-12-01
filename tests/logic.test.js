@@ -9,7 +9,7 @@ import { ZombieAI, ZombieState } from '../src/enemies/ZombieAI.js';
 import { FlowField } from '../src/enemies/FlowField.js';
 import { ZombieManager } from '../src/enemies/ZombieManager.js';
 import { CONFIG } from '../src/config.js';
-import { WORLD, buildColliders, ZOMBIE_SPAWNS, AMMO_BOXES, PLAYER_START, EXTRACTION } from '../src/world/levelData.js';
+import { WORLD, buildColliders, getLevel, LEVEL_COUNT, PLAYER_START, SAFE_ZONE } from '../src/world/levelData.js';
 
 // Pruebas de la lógica pura del juego (sin WebGL): munición, disparos, IA de zombis, colisiones y nivel.
 
@@ -183,60 +183,83 @@ test('el jugador no atraviesa cajas (se desliza)', () => {
   assert.ok(p.z >= 2.45 - 1e-6, `z=${p.z}`);
 });
 
-// ---------- validación del nivel ----------
-test('nivel: ningún zombi, caja, inicio o extracción está dentro de un obstáculo', () => {
-  const c = makeCollision();
-  c.addBoxes(buildColliders());
-  const bad = [];
-  ZOMBIE_SPAWNS.forEach((s, i) => c.overlapsCircle(s.x, s.z, 0.5) && bad.push(`zombi#${i} (${s.x},${s.z})`));
-  AMMO_BOXES.forEach((s, i) => c.overlapsCircle(s.x, s.z, 0.6) && bad.push(`caja#${i} (${s.x},${s.z})`));
-  c.overlapsCircle(PLAYER_START.x, PLAYER_START.z, 0.5) && bad.push('inicio');
-  c.overlapsCircle(EXTRACTION.x, EXTRACTION.z, 0.5) && bad.push('extracción');
-  assert.deepEqual(bad, []);
+// ---------- validación de los niveles ----------
+const levels = Array.from({ length: LEVEL_COUNT }, (_, i) => getLevel(i));
+const levelCollision = (L) => { const c = makeCollision(); c.addBoxes(buildColliders(L)); return c; };
+
+test('hay 3 niveles distintos (nombre, mapa y extracción)', () => {
+  assert.equal(LEVEL_COUNT, 3);
+  assert.equal(new Set(levels.map((L) => L.name)).size, 3);
+  assert.equal(new Set(levels.map((L) => `${L.extraction.x},${L.extraction.z}`)).size, 3, 'cada nivel tiene su extracción');
+  assert.notDeepEqual(levels[0].buildings, levels[1].buildings);
+  assert.ok(levels[0].spec.zombies < levels[1].spec.zombies && levels[1].spec.zombies < levels[2].spec.zombies, 'la dificultad sube');
 });
 
-test('nivel: los zombis empiezan lejos del jugador (nadie dentro de su rango al aparecer)', () => {
-  for (const s of ZOMBIE_SPAWNS) {
-    const t = CONFIG.ZOMBIE_TYPES[s.type];
-    const d = Math.hypot(s.x - PLAYER_START.x, s.z - PLAYER_START.z);
-    assert.ok(d > (s.detect ?? t.detect) + 5, `zombi (${s.x},${s.z}) demasiado cerca del inicio`);
-  }
-});
+for (const L of levels) {
+  test(`nivel ${L.id}: ningún zombi, caja, reaparición, inicio o extracción está dentro de un obstáculo`, () => {
+    const c = levelCollision(L);
+    const bad = [];
+    L.zombieSpawns.forEach((s, i) => c.overlapsCircle(s.x, s.z, 0.5) && bad.push(`zombi#${i} (${s.x},${s.z})`));
+    L.respawnPoints.forEach((s, i) => c.overlapsCircle(s.x, s.z, 0.5) && bad.push(`reaparición#${i}`));
+    L.ammoBoxes.forEach((s, i) => c.overlapsCircle(s.x, s.z, 0.6) && bad.push(`caja#${i} (${s.x},${s.z})`));
+    c.overlapsCircle(PLAYER_START.x, PLAYER_START.z, 0.5) && bad.push('inicio');
+    c.overlapsCircle(L.extraction.x, L.extraction.z, 0.5) && bad.push('extracción');
+    assert.deepEqual(bad, []);
+    assert.equal(L.zombieSpawns.length, L.spec.zombies);
+    assert.ok(L.respawnPoints.length >= 100, 'pocos puntos de reaparición');
+  });
 
-test('nivel: existe un camino transitable desde el inicio hasta la extracción (BFS, celdas de 0.5 m)', () => {
-  const c = makeCollision();
-  c.addBoxes(buildColliders());
-  const cell = 0.5, r = CONFIG.player.radius;
-  const W = Math.round((WORLD.maxX - WORLD.minX) / cell), H = Math.round((WORLD.maxZ - WORLD.minZ) / cell);
-  const toI = (x, z) => [Math.round((x - WORLD.minX) / cell), Math.round((z - WORLD.minZ) / cell)];
-  const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !c.overlapsCircle(WORLD.minX + i * cell, WORLD.minZ + j * cell, r);
-  const [si, sj] = toI(PLAYER_START.x, PLAYER_START.z), [ei, ej] = toI(EXTRACTION.x, EXTRACTION.z);
-  const seen = new Uint8Array(W * H); const q = [[si, sj]]; seen[sj * W + si] = 1; let found = false;
-  while (q.length) {
-    const [i, j] = q.shift();
-    if (Math.hypot(i - ei, j - ej) * cell <= CONFIG.mission.extractionRadius - 0.5) { found = true; break; }
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const ni = i + di, nj = j + dj;
-      if (free(ni, nj) && !seen[nj * W + ni]) { seen[nj * W + ni] = 1; q.push([ni, nj]); }
+  test(`nivel ${L.id}: los zombis iniciales empiezan lejos del jugador y fuera de la zona segura`, () => {
+    for (const s of L.zombieSpawns) {
+      assert.ok(Math.hypot(s.x - PLAYER_START.x, s.z - PLAYER_START.z) > 55, `zombi (${s.x},${s.z}) demasiado cerca del inicio`);
+      assert.ok(!(s.x > SAFE_ZONE.x1 && s.x < SAFE_ZONE.x2 && s.z > SAFE_ZONE.z1), 'zombi dentro de la zona segura');
     }
-  }
-  assert.ok(found, 'no hay camino hasta la zona de extracción');
-});
+  });
 
-test('nivel: hay suficiente munición en el escenario pero es limitada', () => {
-  const need = ZOMBIE_SPAWNS.length * CONFIG.combat.zombieHealth;
-  const rifle = CONFIG.WEAPONS[0].ammo.initial + AMMO_BOXES.filter((b) => b.weapon === 'rifle').length * CONFIG.COLLECTIBLES.ammoBox.rifle;
-  const pistol = CONFIG.WEAPONS[1].ammo.initial + AMMO_BOXES.filter((b) => b.weapon === 'pistol').length * CONFIG.COLLECTIBLES.ammoBox.pistol;
-  assert.ok(rifle + pistol >= need, `munición total ${rifle + pistol} < impactos para matar a todos (${need})`);
-  assert.ok(rifle + pistol < need * 3.5, 'la munición no debe ser abundante');
-});
+  test(`nivel ${L.id}: existe un camino transitable desde el inicio hasta la extracción (BFS, celdas de 0.5 m, pasa por la puerta)`, () => {
+    const c = levelCollision(L);
+    const cell = 0.5, r = CONFIG.player.radius;
+    const W = Math.round((WORLD.maxX - WORLD.minX) / cell), H = Math.round((WORLD.maxZ - WORLD.minZ) / cell);
+    const toI = (x, z) => [Math.round((x - WORLD.minX) / cell), Math.round((z - WORLD.minZ) / cell)];
+    const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !c.overlapsCircle(WORLD.minX + i * cell, WORLD.minZ + j * cell, r);
+    const [si, sj] = toI(PLAYER_START.x, PLAYER_START.z), [ei, ej] = toI(L.extraction.x, L.extraction.z);
+    const seen = new Uint8Array(W * H); const q = [[si, sj]]; seen[sj * W + si] = 1; let found = false;
+    for (let head = 0; head < q.length; head++) {
+      const [i, j] = q[head];
+      if (Math.hypot(i - ei, j - ej) * cell <= CONFIG.mission.extractionRadius - 0.5) { found = true; break; }
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (free(ni, nj) && !seen[nj * W + ni]) { seen[nj * W + ni] = 1; q.push([ni, nj]); }
+      }
+    }
+    assert.ok(found, 'no hay camino hasta la zona de extracción');
+  });
 
-// ---------- modo caza y pathfinding ----------
+  test(`nivel ${L.id}: la extracción está escondida (lejos del inicio, tras muros, con una sola entrada)`, () => {
+    const d = Math.hypot(L.extraction.x - PLAYER_START.x, L.extraction.z - PLAYER_START.z);
+    assert.ok(d > CONFIG.mission.finalStageDistance * 2.5, `extracción demasiado cerca (${d.toFixed(0)} m)`);
+    assert.ok(L.colliders.filter((b) => b.tag === 'wall').length >= 5, 'faltan muros del recinto');
+    // el hueco de la entrada existe en el lado indicado y el lado opuesto es muro
+    const c = levelCollision(L), g = L.extGate, k = L.extCompound;
+    const gx = k.gateSide === 'east' ? k.x2 : k.x1, wallX = k.gateSide === 'east' ? k.x1 : k.x2;
+    assert.equal(c.overlapsCircle(gx, (g.z1 + g.z2) / 2, CONFIG.player.radius), false, 'la puerta está bloqueada');
+    assert.equal(c.overlapsCircle(wallX, (k.z1 + k.z2) / 2, 0.3), true, 'el lado opuesto debe ser muro');
+  });
+
+  test(`nivel ${L.id}: hay suficiente munición pero es limitada`, () => {
+    const need = L.zombieSpawns.length * CONFIG.combat.zombieHealth;
+    const rifle = CONFIG.WEAPONS[0].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'rifle').length * CONFIG.COLLECTIBLES.ammoBox.rifle;
+    const pistol = CONFIG.WEAPONS[1].ammo.initial + L.ammoBoxes.filter((b) => b.weapon === 'pistol').length * CONFIG.COLLECTIBLES.ammoBox.pistol;
+    assert.ok(rifle + pistol >= need, `munición total ${rifle + pistol} < impactos para eliminar a la población inicial (${need})`);
+    assert.ok(rifle + pistol < need * 3.5, 'la munición no debe ser abundante');
+  });
+}
+
+// ---------- modo caza, pathfinding y reaparición ----------
 test('RF05: el modo caza amplía la detección y se revierte al reiniciar', () => {
   const z = makeZombie(0, 0, 'walker');
   const base = z.detectionRange;
   z.setHunt(CONFIG.HUNT);
-  assert.equal(z.detectionRange, Math.max(base, CONFIG.HUNT.range));
   assert.ok(z.detectionRange >= CONFIG.HUNT.range);
   z.reset();
   assert.equal(z.detectionRange, base, 'el reinicio restaura el rango propio');
@@ -261,12 +284,75 @@ test('RF05: un zombi en modo caza se activa y llega al jugador rodeando un edifi
   assert.ok(Math.hypot(z.position.x - player.x, z.position.z - player.z) < 3, 'no llegó al jugador (se atascó en el edificio)');
 });
 
-test('nivel: la zona de extracción está escondida (lejos y sin línea de visión inicial) y el camino pasa por la puerta', () => {
-  const d = Math.hypot(EXTRACTION.x - PLAYER_START.x, EXTRACTION.z - PLAYER_START.z);
-  assert.ok(d > CONFIG.mission.finalStageDistance * 2, `extracción demasiado cerca (${d.toFixed(0)} m)`);
-  const c = makeCollision();
-  c.addBoxes(buildColliders());
-  // un jugador en el centro de la extracción no se sale del recinto sin cruzar la puerta: el BFS anterior ya lo prueba;
-  // aquí comprobamos que hay muro (colisionadores 'wall') alrededor
-  assert.ok(buildColliders().filter((b) => b.tag === 'wall').length >= 3, 'faltan muros del recinto');
+function levelManager(L) {
+  const collision = levelCollision(L);
+  const scene = new THREE.Scene();
+  const zm = new ZombieManager({ scene, collision, assets: null });
+  zm.configure(L);
+  L.zombieSpawns.slice(0, 6).forEach((sp, i) => {
+    const z = new Zombie({ id: i, spawn: sp, typeName: sp.type, model: model(), speedMul: L.spec.speedMul });
+    z.onStateChange = (zomb, st) => { zm._rebuildCaches(); if (st === ZombieState.DEAD && zm.respawnDelay > 0) zm._queue.push({ z: zomb, t: zm.respawnDelay }); };
+    scene.add(z.group); zm.zombies.push(z);
+  });
+  zm._rebuildCaches();
+  return { zm, collision };
+}
+
+test('RF05: desde que empieza la partida TODOS los zombis acaban cazando al jugador desde cualquier punto (escalonado)', () => {
+  const L = levels[0];
+  const { zm } = levelManager(L);
+  zm.resetAll(true);
+  const [lo, hi] = L.spec.alertWindow;
+  assert.ok(zm.zombies.every((z) => z.alertAt >= lo && z.alertAt <= hi), 'cada zombi tiene su momento de alerta dentro de la ventana del nivel');
+  const player = { x: PLAYER_START.x, z: PLAYER_START.z };
+  const dist = () => zm.zombies.map((z) => Math.hypot(z.position.x - player.x, z.position.z - player.z));
+  const d0 = dist();
+  assert.ok(Math.max(...d0) > 120, 'el test necesita zombis lejanos');
+  for (let i = 0; i < 60 * (hi + 20); i++) zm.update(1 / 60, i / 60, player);
+  assert.ok(zm.zombies.every((z) => z.state === ZombieState.ACTIVE), 'todos deben estar ACTIVOS pasada la ventana de alerta');
+  const d1 = dist();
+  assert.ok(d1.every((d, i) => d < d0[i] - 5), 'todos deben haberse acercado al jugador aunque empezaran lejísimos');
+});
+
+test('sin ventana de alerta, los zombis cazan desde el primer instante', () => {
+  const { zm } = levelManager(levels[0]);
+  zm.alertWindow = [0, 0];
+  zm.resetAll(true);
+  assert.ok(zm.zombies.every((z) => z.state === ZombieState.ACTIVE && z.alertAt === 0));
+});
+
+test('la zona segura es un santuario: los zombis no entran aunque el jugador esté dentro', () => {
+  const { zm } = levelManager(levels[0]);
+  zm.resetAll(true);
+  const z = zm.zombies[0];
+  z.position.set(0, 0, SAFE_ZONE.z1 - 6);                    // frente a la puerta
+  const player = { x: 0, z: 150 };
+  for (let i = 0; i < 60 * 40; i++) zm.update(1 / 60, i / 60, player);
+  assert.ok(z.position.z < SAFE_ZONE.z1, `el zombi entró en la zona segura (z=${z.position.z.toFixed(1)})`);
+  assert.equal(zm.findContact(player, CONFIG.player.radius), null, 'nadie debe tocar al jugador dentro de la zona segura');
+});
+
+test('los zombis eliminados reaparecen lejos del jugador, con vida completa y cazando', () => {
+  const L = levels[1];
+  const { zm } = levelManager(L);
+  zm.resetAll(true);
+  const player = { x: PLAYER_START.x, z: PLAYER_START.z };
+  const victim = zm.zombies[0];
+  victim.takeDamage(); victim.takeDamage();
+  assert.equal(victim.state, ZombieState.DEAD);
+  assert.equal(zm.aliveCount, 5);
+  for (let i = 0; i < 60 * (L.spec.respawnDelay + CONFIG.RESPAWN.jitter + 2); i++) zm.update(1 / 60, i / 60, player);
+  assert.equal(zm.aliveCount, 6, 'la población debe recuperarse');
+  assert.equal(victim.health, victim.maxHealth);
+  assert.equal(victim.state, ZombieState.ACTIVE);
+  assert.equal(victim.hitbox.layers.mask, 1, 'vuelve a ser un objetivo del Raycaster');
+});
+
+test('el respawn nunca aparece cerca del jugador', () => {
+  const { zm } = levelManager(levels[2]);
+  const player = { x: 0, z: 0 };
+  for (let i = 0; i < 200; i++) {
+    const p = zm._pickRespawnPoint(player);
+    assert.ok(p && Math.hypot(p.x - player.x, p.z - player.z) >= CONFIG.RESPAWN.minDistance, 'punto de reaparición demasiado cercano');
+  }
 });

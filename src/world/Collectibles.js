@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { AMMO_BOXES } from './levelData.js';
 import { mat, part } from './Props.js';
 
 const WEAPON_COLORS = { rifle: 0xffb030, pistol: 0x40d0ff };
@@ -11,7 +10,7 @@ const WEAPON_COLORS = { rifle: 0xffb030, pistol: 0x40d0ff };
  */
 export class Collectibles {
   /** @param {THREE.Scene} scene  @param {import('../systems/Effects.js').ParticleSystem} particles */
-  constructor(scene, particles) {
+  constructor(scene, particles, level) {
     this.scene = scene;
     this.particles = particles;
     this.items = [];
@@ -24,7 +23,7 @@ export class Collectibles {
       this._beamMats[id] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
     }
 
-    for (const def of AMMO_BOXES) this._create(def);
+    for (const def of level.ammoBoxes) this._create(def);
   }
 
   _create(def) {
